@@ -44,6 +44,28 @@ class SetupManager:
     def get_ollama_model_options(self) -> list[dict]:
         return list(self._manifest.get("ollama_models", []))
 
+    def has_nvidia_gpu(self) -> bool:
+        for name in self._enumerate_video_controller_names():
+            normalized = name.strip().lower()
+            if "nvidia" in normalized or "rtx" in normalized:
+                return True
+        return False
+
+    def preferred_whisper_package_id(self) -> str:
+        return "windows-x64-cuda-12.4-test" if self.has_nvidia_gpu() else "windows-x64-cpu"
+
+    @staticmethod
+    def _whisper_search_roots() -> list[Path]:
+        return [
+            Path("D:/AI/whisper.cpp_20260620"),
+            Path("D:/AI/whisper.cpp令和8年6月20日(土)更新版"),
+            Path("D:/AI/whisper.cpp"),
+        ]
+
+    @classmethod
+    def _whisper_model_dirs(cls) -> list[Path]:
+        return [root / "models" for root in cls._whisper_search_roots()]
+
     @staticmethod
     def _parse_local_host(host: str) -> tuple[str, int] | None:
         parsed = urlparse(host if "://" in host else f"http://{host}")
@@ -92,10 +114,7 @@ class SetupManager:
     def find_existing_whisper_executables(self) -> list[Path]:
         candidates: list[Path] = []
         seen: set[str] = set()
-        search_roots = [
-            self.root_dir / "whisper.cpp",
-            Path("D:/AI/whisper.cpp"),
-        ]
+        search_roots = [*self._whisper_search_roots(), self.root_dir / "whisper.cpp"]
         current = os.environ.get("LOCALAPPDATA")
         if current:
             search_roots.append(Path(current) / "whisper.cpp")
@@ -103,7 +122,7 @@ class SetupManager:
             try:
                 if not root.exists():
                     continue
-                for path in root.rglob("whisper-cli.exe"):
+                for path in sorted(root.rglob("whisper-cli.exe")):
                     resolved = str(path.resolve()).lower()
                     if resolved in seen:
                         continue
@@ -111,8 +130,45 @@ class SetupManager:
                     candidates.append(path.resolve())
             except OSError:
                 continue
-        candidates.sort()
         return candidates
+
+    @staticmethod
+    def _enumerate_video_controller_names() -> list[str]:
+        commands = [
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name",
+            ],
+            ["wmic", "path", "win32_VideoController", "get", "name"],
+        ]
+        for command in commands:
+            try:
+                completed = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                    timeout=10,
+                )
+            except Exception:
+                continue
+            if completed.returncode != 0:
+                continue
+            names = []
+            for line in completed.stdout.splitlines():
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                if stripped.lower() == "name":
+                    continue
+                names.append(stripped)
+            if names:
+                return names
+        return []
 
     def get_missing_dependencies(self, settings: AppSettings) -> list[DependencyItem]:
         results = self.get_dependency_status(settings)
@@ -182,10 +238,20 @@ class SetupManager:
         for item in self.get_whisper_model_options():
             if item.get("id") != model_id:
                 continue
-            model_path = self.root_dir / "models" / item["file_name"]
+            model_path = self.resolve_whisper_model_path(str(item["file_name"]))
+            if model_path is None:
+                model_path = self.root_dir / "models" / item["file_name"]
             settings.transcription.model = item["id"]
             settings.transcription.model_path = str(model_path)
             return item
+        return None
+
+    def resolve_whisper_model_path(self, file_name: str) -> Path | None:
+        candidate_dirs = [*self._whisper_model_dirs(), self.root_dir / "models", self.root_dir / "whisper.cpp" / "models"]
+        for base_dir in candidate_dirs:
+            candidate = base_dir / file_name
+            if candidate.exists():
+                return candidate
         return None
 
     def apply_ollama_model(self, settings: AppSettings, model_name: str) -> None:

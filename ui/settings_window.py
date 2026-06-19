@@ -8,7 +8,6 @@ import socket
 import sys
 from datetime import datetime
 from pathlib import Path
-import subprocess
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -46,6 +45,30 @@ from app.state import (
 from audio.capture import default_capture_device_name, list_capture_devices, list_output_devices
 
 
+def _whisper_search_roots(root_dir: Path) -> list[Path]:
+    return [
+        Path("D:/AI/whisper.cpp_20260620"),
+        Path("D:/AI/whisper.cpp令和8年6月20日(土)更新版"),
+        root_dir / "whisper.cpp",
+        Path("D:/AI/whisper.cpp"),
+    ]
+
+
+def _whisper_model_dirs(root_dir: Path) -> list[Path]:
+    return [root / "models" for root in _whisper_search_roots(root_dir)] + [root_dir / "models"]
+
+
+def _describe_whisper_executable(path: str) -> str:
+    normalized = str(Path(path)).replace("\\", "/").lower()
+    if not normalized:
+        return "未設定"
+    if "20260620" in normalized or "令和8年6月20日" in normalized:
+        return "2026-06-20 更新版"
+    if "whisper.cpp" in normalized:
+        return "既定版"
+    return "外部配置"
+
+
 class SettingsWindow(QWidget):
     settings_changed = Signal(AppSettings)
     save_requested = Signal()
@@ -57,7 +80,6 @@ class SettingsWindow(QWidget):
     test_audio_playback_requested = Signal()
     test_audio_input_requested = Signal()
     open_setup_requested = Signal()
-    open_japanese_setup_requested = Signal()
     open_advanced_settings_requested = Signal()
     export_diagnostics_requested = Signal()
     copy_diagnostics_requested = Signal()
@@ -66,7 +88,8 @@ class SettingsWindow(QWidget):
     def __init__(self, root_dir: Path) -> None:
         super().__init__()
         self.setWindowTitle("字幕オーバーレイ設定")
-        self.resize(560, 1040)
+        self.setMinimumWidth(920)
+        self.resize(960, 1040)
         self._building = False
         self._current_settings = AppSettings()
         self._root_dir = root_dir
@@ -210,15 +233,8 @@ class SettingsWindow(QWidget):
         self.transcription_enabled.setChecked(True)
         self.transcription_workflow_preset = QComboBox()
         self.transcription_workflow_preset.addItem("手動指定", "")
-        self.transcription_workflow_preset.addItem("日本語診断（軽量）", "ja_diag_light")
-        self.transcription_workflow_preset.addItem("日本語字幕", "ja_subtitle")
-        self.transcription_workflow_preset.addItem("日本語＋英訳", "ja_translate")
-        self.transcription_workflow_preset.addItem("日本語高精度", "ja_high")
-        self.language_profile_preset = QComboBox()
-        self.language_profile_preset.addItem("手動指定", "")
-        self.language_profile_preset.addItem("日本語音声 → 英訳", "ja_en")
-        self.language_profile_preset.addItem("日本語音声 → 日本語字幕", "ja_ja")
-        self.language_profile_preset.addItem("英語音声 → 和訳", "en_ja")
+        for preset in self._transcription_profile_definitions():
+            self.transcription_workflow_preset.addItem(preset["label"], preset["key"])
         self.transcription_model_preset = QComboBox()
         self.transcription_model_preset.addItem("手動指定", "")
         for label, path in self._model_candidates:
@@ -227,6 +243,7 @@ class SettingsWindow(QWidget):
         self.transcription_language = QLineEdit()
         self.transcription_language.setPlaceholderText("ja / en / auto")
         self.transcription_executable_path = QLineEdit()
+        self.whisper_version_label = QLabel("whisper.cpp 版: 未設定")
         self.transcription_model_path = QLineEdit()
         self.transcription_model_path.setPlaceholderText("未取得ならセットアップで ggml-small.bin を入手")
         self.transcription_beam_size = QSpinBox()
@@ -234,12 +251,12 @@ class SettingsWindow(QWidget):
         self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
 
         form.addRow(self.transcription_enabled)
-        form.addRow("動作プリセット", self.transcription_workflow_preset)
-        form.addRow("言語プリセット", self.language_profile_preset)
+        form.addRow("文字起こしプリセット", self.transcription_workflow_preset)
         form.addRow("モデル候補", self.transcription_model_preset)
         form.addRow("モデル名", self.transcription_model)
         form.addRow("言語", self.transcription_language)
         form.addRow("実行ファイル", self.transcription_executable_path)
+        form.addRow("whisper.cpp 版", self.whisper_version_label)
         form.addRow("モデルファイル", self.transcription_model_path)
         form.addRow("Beam Size", self.transcription_beam_size)
         form.addRow(self.transcription_aggressive_filter)
@@ -247,12 +264,10 @@ class SettingsWindow(QWidget):
 
         self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
         self.transcription_workflow_preset.currentIndexChanged.connect(self._apply_selected_transcription_workflow)
-        self.language_profile_preset.currentIndexChanged.connect(self._apply_selected_language_profile)
 
         for control in (
             self.transcription_enabled,
             self.transcription_workflow_preset,
-            self.language_profile_preset,
             self.transcription_model,
             self.transcription_language,
             self.transcription_executable_path,
@@ -271,8 +286,8 @@ class SettingsWindow(QWidget):
         self.translation_enabled.setChecked(True)
         self.translation_model_preset = QComboBox()
         self.translation_model_preset.addItem("手動指定", "")
-        for model_name in self._translation_model_candidates:
-            self.translation_model_preset.addItem(model_name, model_name)
+        for label, model_name in self._translation_model_candidates:
+            self.translation_model_preset.addItem(label, model_name)
         self.translation_model = QLineEdit()
         self.translation_host = QLineEdit()
         self.translation_target_language = QLineEdit()
@@ -424,14 +439,12 @@ class SettingsWindow(QWidget):
         self.refresh_diagnostics_button = QPushButton("診断を更新")
         self.open_diagnostics_dialog_button = QPushButton("別ウィンドウで開く")
         self.open_setup_button = QPushButton("ダウンロード/セットアップ")
-        self.open_japanese_setup_button = QPushButton("日本語音声向けにまとめて取得")
         self.open_log_folder_button = QPushButton("ログフォルダを開く")
         self.export_diagnostics_button = QPushButton("診断をJSON保存")
         self.copy_diagnostics_button = QPushButton("診断をコピー")
         self.refresh_diagnostics_button.clicked.connect(self.refresh_diagnostics)
         self.open_diagnostics_dialog_button.clicked.connect(self.open_diagnostics_dialog_requested.emit)
         self.open_setup_button.clicked.connect(self.open_setup_requested.emit)
-        self.open_japanese_setup_button.clicked.connect(self.open_japanese_setup_requested.emit)
         self.open_log_folder_button.clicked.connect(self.open_log_folder)
         self.export_diagnostics_button.clicked.connect(self.export_diagnostics_requested.emit)
         self.copy_diagnostics_button.clicked.connect(self.copy_diagnostics_requested.emit)
@@ -439,7 +452,6 @@ class SettingsWindow(QWidget):
         top_buttons.addWidget(self.refresh_diagnostics_button)
         top_buttons.addWidget(self.open_diagnostics_dialog_button)
         top_buttons.addWidget(self.open_setup_button)
-        top_buttons.addWidget(self.open_japanese_setup_button)
         bottom_buttons = QHBoxLayout()
         bottom_buttons.addWidget(self.open_log_folder_button)
         bottom_buttons.addWidget(self.export_diagnostics_button)
@@ -486,6 +498,7 @@ class SettingsWindow(QWidget):
         self.transcription_model.setText(transcription.model)
         self.transcription_language.setText(transcription.language)
         self.transcription_executable_path.setText(transcription.executable_path)
+        self.whisper_version_label.setText(f"whisper.cpp 版: {_describe_whisper_executable(transcription.executable_path)}")
         self.transcription_model_path.setText(transcription.model_path)
         self.transcription_beam_size.setValue(transcription.beam_size)
         self.transcription_aggressive_filter.setChecked(transcription.aggressive_filter)
@@ -497,13 +510,13 @@ class SettingsWindow(QWidget):
         self._select_audio_output_device(audio.output_device_id)
         self._select_transcription_workflow_preset(
             transcription.language,
+            transcription.model,
             transcription.beam_size,
             transcription.aggressive_filter,
-            audio.capture_source_mode,
             translation.enabled,
             translation.target_language,
+            audio.chunk_seconds,
         )
-        self._select_language_profile_preset(transcription.language, translation.target_language, translation.enabled)
         self._select_model_preset(transcription.model_path)
         self._select_translation_model_preset(translation.model)
         self.logging_enabled.setChecked(logging_settings.enabled)
@@ -568,7 +581,6 @@ class SettingsWindow(QWidget):
         self.audio_record_test_button.setEnabled(True)
         self.audio_output_test_button.setEnabled(True)
         self.open_setup_button.setEnabled(True)
-        self.open_japanese_setup_button.setEnabled(True)
 
     def set_history_entries(self, entries: list[SubtitleEntry]) -> None:
         self.history_view.clear()
@@ -740,6 +752,14 @@ class SettingsWindow(QWidget):
         )
         items.append(
             {
+                "key": "whisper_release",
+                "title": "whisper.cpp 版",
+                "status": "OK" if settings.transcription.executable_path else "NG",
+                "detail": _describe_whisper_executable(settings.transcription.executable_path),
+            }
+        )
+        items.append(
+            {
                 "key": "whisper_model",
                 "title": "Whisper モデル",
                 "status": "OK" if settings.transcription.model_path else "NG",
@@ -783,6 +803,9 @@ class SettingsWindow(QWidget):
     def _emit_settings(self) -> None:
         if self._building:
             return
+        self.whisper_version_label.setText(
+            f"whisper.cpp 版: {_describe_whisper_executable(self.transcription_executable_path.text().strip())}"
+        )
         self._current_settings.audio = self._collect_audio_settings()
         self._current_settings.transcription = self._collect_transcription_settings()
         self._current_settings.translation = self._collect_translation_settings()
@@ -887,66 +910,40 @@ class SettingsWindow(QWidget):
         self._emit_settings()
 
     def _apply_transcription_workflow_preset(self, preset_key: str) -> None:
+        preset = self._transcription_profile_definition(preset_key)
+        if preset is None:
+            return
         self.transcription_enabled.setChecked(True)
-        self.transcription_language.setText("ja")
-        self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
-        self._select_language_profile_preset(
-            "ja",
-            "en" if preset_key == "ja_translate" else "ja",
-            preset_key == "ja_translate",
-        )
-
-        if preset_key == "ja_diag_light":
-            self.chunk_seconds.setValue(4.0)
-            self.transcription_beam_size.setValue(1)
-            self.transcription_aggressive_filter.setChecked(True)
-            self.translation_enabled.setChecked(False)
-            self.translation_target_language.setText("ja")
-            self.show_english.setChecked(True)
-            self.show_japanese.setChecked(False)
-        elif preset_key == "ja_subtitle":
-            self.chunk_seconds.setValue(3.0)
-            self.transcription_beam_size.setValue(3)
-            self.transcription_aggressive_filter.setChecked(False)
-            self.translation_enabled.setChecked(False)
-            self.translation_target_language.setText("ja")
-            self.show_english.setChecked(True)
-            self.show_japanese.setChecked(False)
-        elif preset_key == "ja_translate":
-            self.chunk_seconds.setValue(3.0)
-            self.transcription_beam_size.setValue(3)
-            self.transcription_aggressive_filter.setChecked(False)
-            self.translation_enabled.setChecked(True)
-            self.translation_target_language.setText("en")
-            self.show_english.setChecked(True)
-            self.show_japanese.setChecked(True)
-        elif preset_key == "ja_high":
-            self.chunk_seconds.setValue(4.0)
-            self.transcription_beam_size.setValue(5)
-            self.transcription_aggressive_filter.setChecked(False)
-            self.translation_enabled.setChecked(False)
-            self.translation_target_language.setText("ja")
-            self.show_english.setChecked(True)
-            self.show_japanese.setChecked(False)
+        self.transcription_language.setText(preset["source_language"])
+        self.translation_target_language.setText(preset["target_language"])
+        self.translation_enabled.setChecked(preset["translation_enabled"])
+        self.chunk_seconds.setValue(preset["chunk_seconds"])
+        self.transcription_beam_size.setValue(preset["beam_size"])
+        self.transcription_aggressive_filter.setChecked(preset["aggressive_filter"])
+        self.show_english.setChecked(True)
+        self.show_japanese.setChecked(preset["show_japanese"])
+        self._apply_recommended_model_by_name(self._recommended_model_name_for_mode(preset["mode"]))
+        self.transcription_workflow_preset.setCurrentIndex(self._preset_index_for_key(preset_key))
 
     def _select_transcription_workflow_preset(
         self,
         source_language: str,
+        model_name: str,
         beam_size: int,
         aggressive_filter: bool,
-        capture_source_mode: str,
         translation_enabled: bool,
         translation_target_language: str,
+        chunk_seconds: float,
     ) -> None:
-        key = ""
-        if source_language == "ja" and translation_enabled and translation_target_language == "en" and beam_size <= 3 and capture_source_mode == "microphone":
-            key = "ja_translate"
-        elif source_language == "ja" and not translation_enabled and beam_size <= 2 and aggressive_filter and capture_source_mode == "microphone":
-            key = "ja_diag_light"
-        elif source_language == "ja" and not translation_enabled and beam_size == 3 and capture_source_mode == "microphone":
-            key = "ja_subtitle"
-        elif source_language == "ja" and not translation_enabled and beam_size >= 5 and capture_source_mode == "microphone":
-            key = "ja_high"
+        key = self._transcription_profile_key_for_settings(
+            source_language=source_language,
+            model_name=model_name,
+            beam_size=beam_size,
+            aggressive_filter=aggressive_filter,
+            translation_enabled=translation_enabled,
+            translation_target_language=translation_target_language,
+            chunk_seconds=chunk_seconds,
+        )
         self.transcription_workflow_preset.setCurrentIndex(self._preset_index_for_key(key))
 
     @staticmethod
@@ -1030,69 +1027,173 @@ class SettingsWindow(QWidget):
                 break
         self.audio_output_device.setCurrentIndex(index)
 
-    def _apply_selected_language_profile(self) -> None:
-        if self._building:
-            return
-        preset = self.language_profile_preset.currentData()
-        if not preset:
-            self._emit_settings()
-            return
-        if preset == "ja_en":
-            self._apply_language_profile("ja", "en", self._recommended_japanese_model_name(), translation_enabled=True)
-            return
-        if preset == "ja_ja":
-            self._apply_japanese_to_japanese_profile()
-            return
-        if preset == "en_ja":
-            self._apply_language_profile("en", "ja", "small.en-q5_1", translation_enabled=True)
-            return
-        self._emit_settings()
+    @staticmethod
+    def _transcription_profile_definitions() -> list[dict[str, object]]:
+        return [
+            {
+                "key": "light_ja_en",
+                "label": "軽量 / 日本語音声 → 英訳",
+                "mode": "light",
+                "source_language": "ja",
+                "target_language": "en",
+                "translation_enabled": True,
+                "chunk_seconds": 4.0,
+                "beam_size": 1,
+                "aggressive_filter": True,
+                "show_japanese": True,
+            },
+            {
+                "key": "balanced_ja_en",
+                "label": "バランス / 日本語音声 → 英訳",
+                "mode": "balanced",
+                "source_language": "ja",
+                "target_language": "en",
+                "translation_enabled": True,
+                "chunk_seconds": 3.0,
+                "beam_size": 3,
+                "aggressive_filter": False,
+                "show_japanese": True,
+            },
+            {
+                "key": "accuracy_ja_en",
+                "label": "精度重視 / 日本語音声 → 英訳",
+                "mode": "accuracy",
+                "source_language": "ja",
+                "target_language": "en",
+                "translation_enabled": True,
+                "chunk_seconds": 4.0,
+                "beam_size": 5,
+                "aggressive_filter": False,
+                "show_japanese": True,
+            },
+            {
+                "key": "light_ja_ja",
+                "label": "軽量 / 日本語音声 → 日本語字幕",
+                "mode": "light",
+                "source_language": "ja",
+                "target_language": "ja",
+                "translation_enabled": False,
+                "chunk_seconds": 4.0,
+                "beam_size": 1,
+                "aggressive_filter": True,
+                "show_japanese": False,
+            },
+            {
+                "key": "balanced_ja_ja",
+                "label": "バランス / 日本語音声 → 日本語字幕",
+                "mode": "balanced",
+                "source_language": "ja",
+                "target_language": "ja",
+                "translation_enabled": False,
+                "chunk_seconds": 3.0,
+                "beam_size": 3,
+                "aggressive_filter": False,
+                "show_japanese": False,
+            },
+            {
+                "key": "accuracy_ja_ja",
+                "label": "精度重視 / 日本語音声 → 日本語字幕",
+                "mode": "accuracy",
+                "source_language": "ja",
+                "target_language": "ja",
+                "translation_enabled": False,
+                "chunk_seconds": 4.0,
+                "beam_size": 5,
+                "aggressive_filter": False,
+                "show_japanese": False,
+            },
+            {
+                "key": "light_en_ja",
+                "label": "軽量 / 英語音声 → 和訳",
+                "mode": "light",
+                "source_language": "en",
+                "target_language": "ja",
+                "translation_enabled": True,
+                "chunk_seconds": 4.0,
+                "beam_size": 1,
+                "aggressive_filter": True,
+                "show_japanese": True,
+            },
+            {
+                "key": "balanced_en_ja",
+                "label": "バランス / 英語音声 → 和訳",
+                "mode": "balanced",
+                "source_language": "en",
+                "target_language": "ja",
+                "translation_enabled": True,
+                "chunk_seconds": 3.0,
+                "beam_size": 3,
+                "aggressive_filter": False,
+                "show_japanese": True,
+            },
+            {
+                "key": "accuracy_en_ja",
+                "label": "精度重視 / 英語音声 → 和訳",
+                "mode": "accuracy",
+                "source_language": "en",
+                "target_language": "ja",
+                "translation_enabled": True,
+                "chunk_seconds": 4.0,
+                "beam_size": 5,
+                "aggressive_filter": False,
+                "show_japanese": True,
+            },
+        ]
 
-    def _apply_japanese_to_japanese_profile(self) -> None:
-        if self._building:
-            return
-        self._building = True
-        self.transcription_language.setText("ja")
-        self.translation_target_language.setText("ja")
-        self.translation_enabled.setChecked(False)
-        self.show_english.setChecked(True)
-        self.show_japanese.setChecked(False)
-        self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
-        self.language_profile_preset.setCurrentIndex(self._preset_index_for_key("ja_ja"))
-        self._building = False
-        self._emit_settings()
+    def _transcription_profile_definition(self, preset_key: str) -> dict[str, object] | None:
+        for preset in self._transcription_profile_definitions():
+            if preset["key"] == preset_key:
+                return preset
+        return None
 
-    def _apply_language_profile(
+    def _transcription_profile_key_for_settings(
         self,
-        source_language: str,
-        target_language: str,
-        recommended_model: str,
         *,
+        source_language: str,
+        model_name: str,
+        beam_size: int,
+        aggressive_filter: bool,
         translation_enabled: bool,
-    ) -> None:
-        if self._building:
-            return
-        self._building = True
-        self.transcription_language.setText(source_language)
-        self.translation_target_language.setText(target_language)
-        self.translation_enabled.setChecked(translation_enabled)
-        self.show_english.setChecked(True)
-        self.show_japanese.setChecked(translation_enabled)
-        self._apply_recommended_model_by_name(recommended_model)
-        self.language_profile_preset.setCurrentIndex(
-            self._preset_index_for_key("ja_en" if source_language == "ja" and target_language == "en" else "en_ja")
-            if translation_enabled
-            else self._preset_index_for_key("ja_ja")
-        )
-        self._building = False
-        self._emit_settings()
+        translation_target_language: str,
+        chunk_seconds: float,
+    ) -> str:
+        normalized_model = (model_name or "").strip().lower()
+        normalized_language = (source_language or "").strip().lower()
+        normalized_target = (translation_target_language or "").strip().lower()
+        normalized_chunk = round(float(chunk_seconds), 1)
+        for preset in self._transcription_profile_definitions():
+            if preset["source_language"] != normalized_language:
+                continue
+            if preset["target_language"] != normalized_target:
+                continue
+            if preset["translation_enabled"] != translation_enabled:
+                continue
+            if preset["beam_size"] != beam_size:
+                continue
+            if preset["aggressive_filter"] != aggressive_filter:
+                continue
+            if round(float(preset["chunk_seconds"]), 1) != normalized_chunk:
+                continue
+            preferred_models = self._recommended_models_for_mode(str(preset["mode"]))
+            if normalized_model and normalized_model not in preferred_models:
+                continue
+            return str(preset["key"])
+        return ""
 
-    def _recommended_japanese_model_name(self) -> str:
-        if self._find_recommended_model_path("medium") is not None:
-            return "medium"
-        if self._find_recommended_model_path("small") is not None:
-            return "small"
-        return "medium"
+    def _recommended_models_for_mode(self, mode: str) -> list[str]:
+        if mode == "light":
+            return ["small", "medium"]
+        if mode == "balanced":
+            return ["medium", "small"]
+        if mode == "accuracy":
+            return ["large-v3", "medium", "small"]
+        return ["medium", "small", "large-v3"]
+
+    def _recommended_model_name_for_mode(self, mode: str) -> str:
+        for model_name in self._recommended_models_for_mode(mode):
+            if self._find_recommended_model_path(model_name) is not None:
+                return model_name
+        return self._recommended_models_for_mode(mode)[0]
 
     @staticmethod
     def _format_translation_runtime_host(host: str | None) -> str:
@@ -1111,14 +1212,12 @@ class SettingsWindow(QWidget):
         self._select_model_preset(str(preferred_path))
 
     def _find_recommended_model_path(self, model_name: str) -> Path | None:
-        filename = f"ggml-{model_name}.bin"
-        candidate_dirs = [
-            self._root_dir / "models",
-            self._root_dir / "whisper.cpp" / "models",
-            Path("D:/AI/whisper.cpp/models"),
-        ]
+        return self._resolve_whisper_model_path(f"ggml-{model_name}.bin")
+
+    def _resolve_whisper_model_path(self, file_name: str) -> Path | None:
+        candidate_dirs = _whisper_model_dirs(self._root_dir)
         for base_dir in candidate_dirs:
-            candidate = base_dir / filename
+            candidate = base_dir / file_name
             if candidate.exists():
                 return candidate
         return None
@@ -1142,20 +1241,10 @@ class SettingsWindow(QWidget):
                 break
         self.translation_model_preset.setCurrentIndex(index)
 
-    def _select_language_profile_preset(self, source_language: str, target_language: str, translation_enabled: bool) -> None:
-        key = "manual"
-        if source_language == "ja" and target_language == "en" and translation_enabled:
-            key = "ja_en"
-        elif source_language == "ja" and target_language == "ja" and not translation_enabled:
-            key = "ja_ja"
-        elif source_language == "en" and target_language == "ja" and translation_enabled:
-            key = "en_ja"
-        self.language_profile_preset.setCurrentIndex(self._preset_index_for_key(key))
-
     def _preset_index_for_key(self, key: str) -> int:
         index = 0
-        for candidate_index in range(1, self.language_profile_preset.count()):
-            data = self.language_profile_preset.itemData(candidate_index)
+        for candidate_index in range(1, self.transcription_workflow_preset.count()):
+            data = self.transcription_workflow_preset.itemData(candidate_index)
             if data == key:
                 index = candidate_index
                 break
@@ -1172,57 +1261,43 @@ class SettingsWindow(QWidget):
         self._emit_settings()
 
     def _discover_model_candidates(self) -> list[tuple[str, str]]:
-        models_dir = self._root_dir / "models"
-        if not models_dir.exists():
-            return []
         candidates: list[tuple[str, str]] = []
-        for path in sorted(models_dir.glob("ggml-*.bin")):
-            if path.name.startswith("for-tests-"):
+        seen: set[str] = set()
+        for models_dir in _whisper_model_dirs(self._root_dir):
+            if not models_dir.exists():
                 continue
-            label = path.stem.removeprefix("ggml-")
-            candidates.append((label, str(path)))
+            for path in sorted(models_dir.glob("ggml-*.bin")):
+                if path.name.startswith("for-tests-"):
+                    continue
+                resolved = str(path.resolve()).lower()
+                if resolved in seen:
+                    continue
+                seen.add(resolved)
+                label = path.stem.removeprefix("ggml-")
+                candidates.append((label, str(path)))
         return candidates
 
-    @staticmethod
-    def _discover_translation_model_candidates() -> list[str]:
-        startupinfo = None
-        creationflags = 0
-        if hasattr(subprocess, "STARTUPINFO") and hasattr(subprocess, "CREATE_NO_WINDOW"):
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            creationflags = subprocess.CREATE_NO_WINDOW
+    def _discover_translation_model_candidates(self) -> list[tuple[str, str]]:
+        manifest_path = self._root_dir / "config" / "dependency_manifest.json"
+        fallback = [
+            ("translategemma:4b | 翻訳専用 / 軽量", "translategemma:4b"),
+            ("llama3.2:3b | 多言語翻訳 / 軽量", "llama3.2:3b"),
+            ("qwen2.5:7b | 多言語翻訳 / 中量", "qwen2.5:7b"),
+        ]
         try:
-            completed = subprocess.run(
-                ["ollama", "list"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
-                startupinfo=startupinfo,
-                creationflags=creationflags,
-                timeout=10,
-            )
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except Exception:
-            return ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
+            return fallback
 
-        if completed.returncode != 0:
-            return ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
-
-        models: list[str] = []
-        lines = completed.stdout.splitlines()
-        for line in lines[1:]:
-            stripped = line.strip()
-            if not stripped:
+        entries = manifest.get("ollama_models", [])
+        candidates: list[tuple[str, str]] = []
+        for item in entries:
+            model_id = str(item.get("id", "")).strip()
+            label = str(item.get("label", "")).strip()
+            if not model_id:
                 continue
-            parts = stripped.split()
-            if parts:
-                models.append(parts[0])
-        fallback = ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
-        for model in fallback:
-            if model not in models:
-                models.append(model)
-        return models
+            candidates.append((label or model_id, model_id))
+        return candidates or fallback
 
     def _connect_change(self, control) -> None:
         if hasattr(control, "valueChanged"):
@@ -1258,7 +1333,7 @@ class AdvancedSettingsDialog(QDialog):
         super().__init__(parent or settings_window)
         self._settings_window = settings_window
         self.setWindowTitle("詳細設定")
-        self.resize(900, 980)
+        self.resize(1100, 980)
 
         content = QWidget()
         layout = QVBoxLayout(content)

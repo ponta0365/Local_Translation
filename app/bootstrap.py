@@ -36,15 +36,21 @@ def _translation_only_missing_dependencies(missing_dependencies) -> bool:
     )
 
 
-def _whisper_dependencies_missing(missing_dependencies) -> bool:
-    return any(item.key in {"whisper_executable", "whisper_model"} for item in missing_dependencies)
-
-
 def _looks_like_english_only_whisper_model(model_name: str) -> bool:
     normalized = model_name.strip().lower()
     if not normalized:
         return False
     return normalized.endswith(".en") or normalized.endswith(".en-q5_1") or normalized.endswith(".en-q5_0")
+
+
+def _whisper_model_dirs(root_dir: Path) -> list[Path]:
+    return [
+        Path("D:/AI/whisper.cpp_20260620/models"),
+        Path("D:/AI/whisper.cpp令和8年6月20日(土)更新版/models"),
+        root_dir / "models",
+        root_dir / "whisper.cpp" / "models",
+        Path("D:/AI/whisper.cpp/models"),
+    ]
 
 
 def _normalize_audio_settings(settings) -> bool:
@@ -64,18 +70,38 @@ def _normalize_audio_settings(settings) -> bool:
 
 
 def _find_multilingual_whisper_model_path(root_dir: Path) -> Path | None:
-    candidates = [
-        root_dir / "models" / "ggml-medium.bin",
-        root_dir / "whisper.cpp" / "models" / "ggml-medium.bin",
-        Path("D:/AI/whisper.cpp/models/ggml-medium.bin"),
-        root_dir / "models" / "ggml-small.bin",
-        root_dir / "whisper.cpp" / "models" / "ggml-small.bin",
-        Path("D:/AI/whisper.cpp/models/ggml-small.bin"),
-    ]
+    candidates = []
+    for base_dir in _whisper_model_dirs(root_dir):
+        candidates.append(base_dir / "ggml-medium.bin")
+        candidates.append(base_dir / "ggml-small.bin")
     for candidate in candidates:
         if candidate.exists():
             return candidate
     return None
+
+
+def _prefer_latest_whisper_executable(settings, setup_manager, root_dir: Path, logger) -> bool:
+    transcription = settings.transcription
+    current_path = Path(transcription.executable_path).expanduser() if transcription.executable_path else None
+    preferred_candidates = setup_manager.find_existing_whisper_executables()
+    if not preferred_candidates:
+        return False
+
+    preferred_path = preferred_candidates[0]
+    if current_path is not None:
+        current_normalized = str(current_path).replace("\\", "/").lower()
+        legacy_roots = [
+            str((root_dir / "whisper.cpp").resolve()).replace("\\", "/").lower(),
+            "d:/ai/whisper.cpp/",
+        ]
+        if not any(current_normalized.startswith(prefix) for prefix in legacy_roots):
+            return False
+        if current_path.exists() and current_path.resolve() == preferred_path.resolve():
+            return False
+
+    transcription.executable_path = str(preferred_path)
+    logger.info("Whisper executable migrated to preferred path: %s", preferred_path)
+    return True
 
 
 def _ensure_japanese_multilingual_model(settings, setup_manager, root_dir: Path, logger) -> bool:
@@ -91,15 +117,10 @@ def _ensure_japanese_multilingual_model(settings, setup_manager, root_dir: Path,
 
     medium_path = _find_multilingual_whisper_model_path(root_dir)
     if medium_path is None:
-        try:
-            medium_model = next(
-                item for item in setup_manager.get_whisper_model_options() if item.get("id") == "medium"
-            )
-        except StopIteration:
-            logger.warning("Japanese model upgrade was skipped because ggml-medium.bin is not described in the manifest.")
-            return False
-        logger.info("Downloading multilingual Japanese model: medium")
-        medium_path = setup_manager.download_whisper_model(medium_model, logger.info)
+        logger.info(
+            "Japanese model upgrade was skipped because ggml-medium.bin was not found in any configured model directory."
+        )
+        return False
 
     transcription.model = "medium"
     transcription.model_path = str(medium_path)
@@ -195,6 +216,8 @@ def run() -> int:
         if _auto_apply_japanese_source_profile(settings, root_dir, logger):
             settings_changed = True
             logger.info("Japanese source profile applied automatically at startup.")
+        if _prefer_latest_whisper_executable(settings, setup_manager, root_dir, logger):
+            settings_changed = True
         if _ensure_japanese_multilingual_model(settings, setup_manager, root_dir, logger):
             settings_changed = True
         if settings_changed:
@@ -227,10 +250,7 @@ def run() -> int:
                 logger.info("Translation host for this run: %s", runtime_translation_host)
 
         if missing_dependencies:
-            auto_task = "japanese_voice_setup" if _whisper_dependencies_missing(missing_dependencies) else None
-            if auto_task:
-                logger.info("Japanese voice setup will auto-start in the setup dialog.")
-            setup_dialog = SetupDialog(setup_manager, settings, auto_task=auto_task)
+            setup_dialog = SetupDialog(setup_manager, settings)
             if setup_dialog.exec() != SetupDialog.DialogCode.Accepted:
                 logger.info("Setup canceled before application startup.")
                 return 0

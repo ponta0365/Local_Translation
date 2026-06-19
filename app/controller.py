@@ -81,7 +81,6 @@ class AppController(QObject):
         self.settings_window.stop_requested.connect(self.stop_processing)
         self.settings_window.retry_translation_requested.connect(self.retry_translation)
         self.settings_window.open_setup_requested.connect(self.open_setup_dialog)
-        self.settings_window.open_japanese_setup_requested.connect(self.open_japanese_setup_dialog)
         self.settings_window.open_advanced_settings_requested.connect(self.open_advanced_settings_dialog)
         self.settings_window.export_diagnostics_requested.connect(self.export_diagnostics)
         self.settings_window.copy_diagnostics_requested.connect(self.copy_diagnostics)
@@ -240,10 +239,7 @@ class AppController(QObject):
         self._diagnostics_dialog.activateWindow()
 
     def open_setup_dialog(self) -> None:
-        self._open_setup_dialog(auto_task=None)
-
-    def open_japanese_setup_dialog(self) -> None:
-        self._open_setup_dialog(auto_task="japanese_voice_setup")
+        self._open_setup_dialog()
 
     def open_advanced_settings_dialog(self) -> None:
         if self._advanced_settings_dialog is None:
@@ -254,17 +250,14 @@ class AppController(QObject):
         self._advanced_settings_dialog.raise_()
         self._advanced_settings_dialog.activateWindow()
 
-    def _open_setup_dialog(self, auto_task: str | None) -> None:
+    def _open_setup_dialog(self) -> None:
         if self._setup_dialog is None:
             self._setup_dialog = SetupDialog(
                 self._setup_manager,
                 self._settings,
                 parent=self.settings_window,
-                auto_task=auto_task,
             )
             self._setup_dialog.finished.connect(self._clear_setup_dialog)
-        elif auto_task:
-            self._setup_dialog.start_auto_task(auto_task)
         self._setup_dialog.refresh_status()
         self._setup_dialog.show()
         self._setup_dialog.raise_()
@@ -714,7 +707,7 @@ class AppController(QObject):
             self.settings_window.move(80, 80)
             return
         available = screen.availableGeometry()
-        width = min(self.settings_window.width(), max(420, available.width() - 40))
+        width = min(max(self.settings_window.width(), 960), max(420, available.width() - 40))
         height = min(self.settings_window.height(), max(500, available.height() - 40))
         self.settings_window.resize(width, height)
         x = max(available.left() + 20, min(available.left() + 80, available.right() - width))

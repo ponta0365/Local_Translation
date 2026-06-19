@@ -111,12 +111,18 @@ class WhisperRunner:
         wav_path: Path,
         chunk: AudioChunk,
     ) -> TranscriptionResult:
+        output_base = self._temp_dir / f"chunk_{int(chunk.start_time * 1000):08d}"
+        output_txt = output_base.with_suffix(".txt")
         command = [
             str(executable),
             "-m",
             str(model_path),
             "-f",
             str(wav_path),
+            "-otxt",
+            "-of",
+            str(output_base),
+            "-np",
             "-l",
             self._settings.language,
             "-nt",
@@ -143,7 +149,13 @@ class WhisperRunner:
         if completed.returncode != 0:
             raise RuntimeError(f"whisper.cpp 実行失敗: {completed.returncode}\n{output.strip()}")
 
-        text = self._extract_text(output)
+        text = self._read_output_text(output_txt)
+        if not text:
+            text = self._extract_text(output)
+        try:
+            output_txt.unlink(missing_ok=True)
+        except Exception:
+            pass
         return TranscriptionResult(
             text=text,
             start_time=chunk.start_time,
@@ -263,6 +275,8 @@ class WhisperRunner:
             if not stripped:
                 continue
             stripped = re.sub(r"^\[[^\]]+\]\s*", "", stripped)
+            if stripped.startswith("read_audio_data:"):
+                continue
             if stripped.startswith("main:") or stripped.startswith("whisper_") or stripped.startswith("system_info"):
                 continue
             if stripped.startswith("output_txt") or stripped.startswith("output_vtt") or stripped.startswith("output_srt"):
@@ -288,3 +302,20 @@ class WhisperRunner:
             if isinstance(text, str):
                 return text.strip()
         return WhisperRunner._extract_text(output)
+
+    @staticmethod
+    def _read_output_text(path: Path) -> str:
+        try:
+            if not path.exists():
+                return ""
+            lines = [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
+        except Exception:
+            return ""
+        texts = []
+        for line in lines:
+            if not line:
+                continue
+            if line.startswith("read_audio_data:"):
+                continue
+            texts.append(line)
+        return " ".join(texts).strip()

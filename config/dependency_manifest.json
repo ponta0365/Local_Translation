@@ -6,9 +6,28 @@
       "archive_name": "whisper-bin-x64.zip",
       "url": "https://sourceforge.net/projects/whisper-cpp.mirror/files/v1.8.4/whisper-bin-x64.zip/download",
       "executable_name": "whisper-cli.exe"
+    },
+    {
+      "id": "windows-x64-cuda-12.4-test",
+      "label": "Windows x64 RTX/CUDA テストビルド (要検証)",
+      "archive_name": "whisper-cublas-12.4.0-bin-x64.zip",
+      "url": "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-cublas-12.4.0-bin-x64.zip",
+      "executable_name": "whisper-cli.exe"
     }
   ],
   "whisper_models": [
+    {
+      "id": "large-v3",
+      "label": "large-v3 (Highest Accuracy, Multilingual)",
+      "file_name": "ggml-large-v3.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin"
+    },
+    {
+      "id": "large-v3-q5_0",
+      "label": "large-v3-q5_0 (Lower Memory, Multilingual)",
+      "file_name": "ggml-large-v3-q5_0.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin"
+    },
     {
       "id": "small",
       "label": "small (Recommended, Multilingual)",
@@ -49,15 +68,27 @@
   "ollama_models": [
     {
       "id": "translategemma:4b",
-      "label": "translategemma:4b (Recommended)"
+      "label": "translategemma:4b | 翻訳専用 / 軽量"
     },
     {
-      "id": "translategemma:latest",
-      "label": "translategemma:latest"
+      "id": "llama3.2:3b",
+      "label": "llama3.2:3b | 多言語翻訳 / 軽量"
     },
     {
       "id": "qwen2.5:7b",
-      "label": "qwen2.5:7b"
+      "label": "qwen2.5:7b | 多言語翻訳 / 中量"
+    },
+    {
+      "id": "gemma2:9b",
+      "label": "gemma2:9b | 汎用翻訳 / 中量重め"
+    },
+    {
+      "id": "llama3.1:8b",
+      "label": "llama3.1:8b | 多言語翻訳 / 中量重め"
+    },
+    {
+      "id": "aya:8b",
+      "label": "aya:8b | 多言語翻訳 / 重め"
     }
   ]
 }

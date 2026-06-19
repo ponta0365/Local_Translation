@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QThread, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -21,6 +21,17 @@ from PySide6.QtWidgets import (
 
 from app.state import AppSettings
 from setup.dependency_manager import SetupManager
+
+
+def _describe_whisper_executable(path: str) -> str:
+    normalized = str(Path(path)).replace("\\", "/").lower()
+    if not normalized:
+        return "未設定"
+    if "20260620" in normalized or "令和8年6月20日" in normalized:
+        return "2026-06-20 更新版"
+    if "whisper.cpp" in normalized:
+        return "既定版"
+    return "外部配置"
 
 
 @dataclass
@@ -60,10 +71,6 @@ class SetupWorker(QObject):
                 self._manager.download_whisper_model(model, self.progress.emit)
                 self.finished.emit(True, "Whisper モデル取得完了")
                 return
-            if self._request.kind == "japanese_voice_setup":
-                self._setup_japanese_voice_profile()
-                self.finished.emit(True, "日本語音声向けセットアップ完了")
-                return
             if self._request.kind == "ollama_model":
                 self._manager.apply_ollama_model(self._settings, self._request.payload)
                 self._manager.pull_ollama_model(self._request.payload, self.progress.emit)
@@ -73,41 +80,12 @@ class SetupWorker(QObject):
         except Exception as exc:
             self.finished.emit(False, str(exc))
 
-    def _setup_japanese_voice_profile(self) -> None:
-        self._settings.transcription.language = "ja"
-        self._settings.translation.target_language = "en"
-
-        executable_path = self._settings.transcription.executable_path.strip()
-        if not executable_path or not Path(executable_path).exists():
-            package = self._manager.apply_whisper_package(self._settings, "windows-x64-cpu")
-            if package is None:
-                raise RuntimeError("日本語音声向けの whisper.cpp パッケージ定義が見つかりません。")
-            self.progress.emit("日本語音声向けの whisper.cpp 実行ファイルを取得します。")
-            exe_path = self._manager.download_whisper_package(package, self.progress.emit)
-            self._settings.transcription.executable_path = str(exe_path)
-
-        desired_model_id = "medium"
-        desired_model_path = self._manager.root_dir / "models" / "ggml-medium.bin"
-        if not desired_model_path.exists():
-            model = self._manager.apply_whisper_model(self._settings, desired_model_id)
-            if model is None:
-                raise RuntimeError("日本語音声向けの Whisper モデル定義が見つかりません。")
-            self.progress.emit("日本語音声向けの Whisper モデルを取得します。")
-            downloaded_model = self._manager.download_whisper_model(model, self.progress.emit)
-            self._settings.transcription.model = model["id"]
-            self._settings.transcription.model_path = str(downloaded_model)
-        else:
-            self._settings.transcription.model = desired_model_id
-            self._settings.transcription.model_path = str(desired_model_path)
-
 
 class SetupDialog(QDialog):
-    def __init__(self, manager: SetupManager, settings: AppSettings, parent=None, auto_task: str | None = None) -> None:
+    def __init__(self, manager: SetupManager, settings: AppSettings, parent=None) -> None:
         super().__init__(parent)
         self._manager = manager
         self._settings = settings
-        self._auto_task = auto_task
-        self._auto_task_started = False
         self._thread: QThread | None = None
         self._worker: SetupWorker | None = None
 
@@ -116,7 +94,7 @@ class SetupDialog(QDialog):
 
         content = QWidget()
         content_layout = QVBoxLayout(content)
-        content_layout.addWidget(QLabel("不足している外部依存をここで取得できます。重いモデルは EXE に同梱せず、初回セットアップで取得します。"))
+        content_layout.addWidget(QLabel("不足している外部依存を手動で取得できます。上から順に必要なボタンを押してください。自動取得は行いません。"))
         content_layout.addWidget(self._build_status_group())
         content_layout.addWidget(self._build_diagnostics_group())
         content_layout.addWidget(self._build_whisper_existing_group())
@@ -136,12 +114,6 @@ class SetupDialog(QDialog):
         layout.addWidget(scroll)
 
         self.refresh_status()
-        if self._auto_task:
-            QTimer.singleShot(0, self._run_auto_task)
-
-    def start_auto_task(self, auto_task: str) -> None:
-        self._auto_task = auto_task
-        QTimer.singleShot(0, self._run_auto_task)
 
     def _build_status_group(self) -> QGroupBox:
         group = QGroupBox("依存状態")
@@ -194,12 +166,9 @@ class SetupDialog(QDialog):
         self.whisper_combo = QComboBox()
         for item in self._manager.get_whisper_model_options():
             self.whisper_combo.addItem(item.get("label", item["id"]), item["id"])
-        self.whisper_auto_button = QPushButton("日本語音声向けにまとめて取得")
-        self.whisper_button = QPushButton("Whisper モデル取得")
-        self.whisper_auto_button.clicked.connect(self._setup_japanese_voice_profile)
+        self.whisper_button = QPushButton("Whisper モデルを取得")
         self.whisper_button.clicked.connect(self._download_whisper_model)
         layout.addRow("取得候補", self.whisper_combo)
-        layout.addRow(self.whisper_auto_button)
         layout.addRow(self.whisper_button)
         group.setLayout(layout)
         return group
@@ -210,7 +179,7 @@ class SetupDialog(QDialog):
         self.ollama_combo = QComboBox()
         for item in self._manager.get_ollama_model_options():
             self.ollama_combo.addItem(item.get("label", item["id"]), item["id"])
-        self.ollama_button = QPushButton("Ollama モデル取得")
+        self.ollama_button = QPushButton("Ollama モデルを取得")
         self.ollama_check_button = QPushButton("Ollama 接続確認")
         self.ollama_button.clicked.connect(self._pull_ollama_model)
         self.ollama_check_button.clicked.connect(self._check_ollama_connection)
@@ -233,7 +202,7 @@ class SetupDialog(QDialog):
         layout = QHBoxLayout()
         self.refresh_button = QPushButton("状態再確認")
         self.refresh_button.clicked.connect(self.refresh_status)
-        self.continue_button = QPushButton("アプリを開始")
+        self.continue_button = QPushButton("手動セットアップ後に開始")
         self.continue_button.clicked.connect(self.accept)
         self.cancel_button = QPushButton("終了")
         self.cancel_button.clicked.connect(self.reject)
@@ -245,6 +214,8 @@ class SetupDialog(QDialog):
     def refresh_status(self) -> None:
         existing = self._manager.find_existing_whisper_executables()
         current = self._settings.transcription.executable_path.strip()
+        nvidia_gpu = self._manager.has_nvidia_gpu()
+        preferred_package_id = self._manager.preferred_whisper_package_id()
         self.whisper_existing_combo.clear()
         for path in existing:
             label = str(path)
@@ -252,9 +223,13 @@ class SetupDialog(QDialog):
                 label = f"{label} (Current)"
             self.whisper_existing_combo.addItem(label, str(path))
         self.whisper_existing_button.setEnabled(bool(existing))
+        self._select_preferred_whisper_package()
 
         missing = self._manager.get_missing_dependencies(self._settings)
         status_lines = []
+        status_lines.append(f"[{'OK' if nvidia_gpu else 'NG'}] NVIDIA GPU 検出: {'RTX/CUDA 優先' if nvidia_gpu else 'CPU フォールバック'}")
+        status_lines.append(f"推奨 whisper.cpp: {preferred_package_id}")
+        status_lines.append(f"現在の whisper.cpp 版: {_describe_whisper_executable(current)}")
         for item in self._manager.get_dependency_status(self._settings):
             marker = "OK" if item.ok else "NG"
             status_lines.append(f"[{marker}] {item.title}: {item.detail}")
@@ -279,9 +254,6 @@ class SetupDialog(QDialog):
     def _download_whisper_model(self) -> None:
         model_id = str(self.whisper_combo.currentData())
         self._start_task(TaskRequest(kind="whisper_model", payload=model_id))
-
-    def _setup_japanese_voice_profile(self) -> None:
-        self._start_task(TaskRequest(kind="japanese_voice_setup", payload=""))
 
     def _pull_ollama_model(self) -> None:
         model_id = str(self.ollama_combo.currentData())
@@ -320,8 +292,6 @@ class SetupDialog(QDialog):
         if not success:
             self._append_log("セットアップに失敗しました。")
         self.refresh_status()
-        if success and self._auto_task and not self._manager.get_missing_dependencies(self._settings):
-            self.accept()
         self._set_busy(False)
 
     def _clear_task_handles(self) -> None:
@@ -338,13 +308,15 @@ class SetupDialog(QDialog):
     def _refresh_diagnostics_panel(self, existing: list[Path], ollama_ok: bool, missing: list) -> None:
         lines = [
             f"更新時刻: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"NVIDIA GPU: {'検出' if self._manager.has_nvidia_gpu() else '未検出'}",
+            f"推奨 whisper.cpp: {self._manager.preferred_whisper_package_id()}",
             f"whisper.cpp 実行ファイル: {'検出' if existing else '未検出'}",
             f"Ollama 接続: {'OK' if ollama_ok else 'NG'}",
             f"不足依存: {len(missing)} 件",
             "操作ガイド:",
-            "- まず Ollama 接続を確認",
-            "- 次に Whisper 実行ファイルとモデルを選択",
-            "- その後にアプリを開始",
+            "- まず必要な取得ボタンを手動で押す",
+            "- Whisper 実行ファイル、Whisper モデル、Ollama モデルを順に確認する",
+            "- 依存が揃ったらアプリを開始",
         ]
         if missing:
             lines.append("不足依存の内訳:")
@@ -355,16 +327,17 @@ class SetupDialog(QDialog):
     def _set_busy(self, busy: bool) -> None:
         self.whisper_existing_button.setEnabled(not busy and self.whisper_existing_combo.count() > 0)
         self.whisper_package_button.setEnabled(not busy)
-        self.whisper_auto_button.setEnabled(not busy)
         self.whisper_button.setEnabled(not busy)
         self.ollama_button.setEnabled(not busy)
         self.ollama_check_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
         self.continue_button.setEnabled(False if busy else not self._manager.get_missing_dependencies(self._settings))
 
-    def _run_auto_task(self) -> None:
-        if self._auto_task_started or self._auto_task is None:
-            return
-        self._auto_task_started = True
-        self._append_log("日本語音声向けの自動セットアップを開始します。")
-        self._start_task(TaskRequest(kind=self._auto_task, payload=""))
+    def _select_preferred_whisper_package(self) -> None:
+        preferred_id = self._manager.preferred_whisper_package_id()
+        for index in range(self.whisper_package_combo.count()):
+            if self.whisper_package_combo.itemData(index) == preferred_id:
+                self.whisper_package_combo.setCurrentIndex(index)
+                return
+        if self.whisper_package_combo.count() > 0:
+            self.whisper_package_combo.setCurrentIndex(0)
