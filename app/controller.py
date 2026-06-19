@@ -26,7 +26,7 @@ from transcription.transcribe_worker import TranscriptionWorker
 from transcription.whisper_runner import TranscriptionResult
 from translation.ollama_client import TranslationResult
 from translation.translate_worker import TranslationWorker
-from ui.settings_window import SettingsWindow
+from ui.settings_window import AdvancedSettingsDialog, SettingsWindow
 
 
 class AppController(QObject):
@@ -69,6 +69,7 @@ class AppController(QObject):
         self.settings_window = SettingsWindow(root_dir)
         self._diagnostics_dialog: DiagnosticsDialog | None = None
         self._setup_dialog: SetupDialog | None = None
+        self._advanced_settings_dialog: AdvancedSettingsDialog | None = None
 
         self.settings_window.settings_changed.connect(self.apply_settings)
         self.settings_window.test_requested.connect(self.show_test_subtitle)
@@ -81,6 +82,7 @@ class AppController(QObject):
         self.settings_window.retry_translation_requested.connect(self.retry_translation)
         self.settings_window.open_setup_requested.connect(self.open_setup_dialog)
         self.settings_window.open_japanese_setup_requested.connect(self.open_japanese_setup_dialog)
+        self.settings_window.open_advanced_settings_requested.connect(self.open_advanced_settings_dialog)
         self.settings_window.export_diagnostics_requested.connect(self.export_diagnostics)
         self.settings_window.copy_diagnostics_requested.connect(self.copy_diagnostics)
         self.settings_window.open_diagnostics_dialog_requested.connect(self.open_diagnostics_dialog)
@@ -243,6 +245,15 @@ class AppController(QObject):
     def open_japanese_setup_dialog(self) -> None:
         self._open_setup_dialog(auto_task="japanese_voice_setup")
 
+    def open_advanced_settings_dialog(self) -> None:
+        if self._advanced_settings_dialog is None:
+            self._advanced_settings_dialog = AdvancedSettingsDialog(self.settings_window, parent=self.settings_window)
+            self._advanced_settings_dialog.finished.connect(self._clear_advanced_settings_dialog)
+        self.settings_window.refresh_diagnostics()
+        self._advanced_settings_dialog.show()
+        self._advanced_settings_dialog.raise_()
+        self._advanced_settings_dialog.activateWindow()
+
     def _open_setup_dialog(self, auto_task: str | None) -> None:
         if self._setup_dialog is None:
             self._setup_dialog = SetupDialog(
@@ -264,6 +275,9 @@ class AppController(QObject):
 
     def _clear_setup_dialog(self) -> None:
         self._setup_dialog = None
+
+    def _clear_advanced_settings_dialog(self) -> None:
+        self._advanced_settings_dialog = None
 
     def start_processing(self) -> None:
         if self._is_running:

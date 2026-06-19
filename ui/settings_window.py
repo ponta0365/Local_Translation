@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QDialog,
+    QDialogButtonBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -56,6 +58,7 @@ class SettingsWindow(QWidget):
     test_audio_input_requested = Signal()
     open_setup_requested = Signal()
     open_japanese_setup_requested = Signal()
+    open_advanced_settings_requested = Signal()
     export_diagnostics_requested = Signal()
     copy_diagnostics_requested = Signal()
     open_diagnostics_dialog_requested = Signal()
@@ -78,10 +81,10 @@ class SettingsWindow(QWidget):
         root_layout.addWidget(self._build_audio_group())
         root_layout.addWidget(self._build_transcription_group())
         root_layout.addWidget(self._build_translation_group())
-        root_layout.addWidget(self._build_overlay_group())
-        root_layout.addWidget(self._build_logging_group())
-        root_layout.addWidget(self._build_diagnostics_group())
-        root_layout.addWidget(self._build_history_group())
+        self._overlay_group = self._build_overlay_group()
+        self._logging_group = self._build_logging_group()
+        self._diagnostics_group = self._build_diagnostics_group()
+        self._history_group = self._build_history_group()
         root_layout.addStretch(1)
         root_layout.addLayout(self._build_actions())
 
@@ -451,14 +454,17 @@ class SettingsWindow(QWidget):
         layout = QHBoxLayout()
         test_button = QPushButton("テスト字幕")
         save_button = QPushButton("設定保存")
+        advanced_button = QPushButton("詳細設定")
         close_button = QPushButton("閉じる")
 
         test_button.clicked.connect(self.test_requested.emit)
         save_button.clicked.connect(self.save_requested.emit)
+        advanced_button.clicked.connect(self.open_advanced_settings_requested.emit)
         close_button.clicked.connect(self.close)
 
         layout.addWidget(test_button)
         layout.addWidget(save_button)
+        layout.addWidget(advanced_button)
         layout.addWidget(close_button)
         return layout
 
@@ -1245,6 +1251,35 @@ class SettingsWindow(QWidget):
             self.close()
             return
         super().keyPressEvent(event)
+
+
+class AdvancedSettingsDialog(QDialog):
+    def __init__(self, settings_window: SettingsWindow, parent=None) -> None:
+        super().__init__(parent or settings_window)
+        self._settings_window = settings_window
+        self.setWindowTitle("詳細設定")
+        self.resize(900, 980)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.addWidget(QLabel("ここでは見た目、保存、診断をまとめて調整できます。"))
+        layout.addWidget(self._settings_window._overlay_group)
+        layout.addWidget(self._settings_window._logging_group)
+        layout.addWidget(self._settings_window._diagnostics_group)
+        layout.addWidget(self._settings_window._history_group)
+        layout.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+
+        outer = QVBoxLayout(self)
+        outer.addWidget(scroll)
+        outer.addWidget(buttons)
 
 
 
