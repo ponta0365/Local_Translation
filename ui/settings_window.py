@@ -783,7 +783,7 @@ class SettingsWindow(QWidget):
         self.audio_output_device.setCurrentIndex(index)
         self.audio_output_device.blockSignals(False)
         self._building = previous_building
-        if not previous_building:
+        if not previous_building and hasattr(self, "transcription_model"):
             self._emit_settings()
 
     def _select_audio_output_device(self, device_id: str) -> None:
