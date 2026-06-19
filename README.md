@@ -2,9 +2,11 @@
 
 Windows 11 向けのローカル字幕オーバーレイアプリです。現在は、WASAPI loopback 音声取得、`whisper.cpp` 英語文字起こし、Ollama 日本語翻訳、字幕履歴表示、JSONL / SRT 保存に加えて、初回セットアップ画面から重い依存を外部取得できます。
 
+開発・実行の前提は、同梱の PC コンテキスト `pc_context_for_vibe_coding_20260618.json` を参照してください。現在の既定は Python 3.12 系、AMD GPU、D: / H: への大容量データ配置です。
+
 ## Requirements
 
-- Python 3.11
+- Python 3.12
 - Windows 11
 - Ollama
 - ネットワーク接続（初回セットアップ時の依存取得用）
@@ -12,9 +14,9 @@ Windows 11 向けのローカル字幕オーバーレイアプリです。現在
 ## Install
 
 ```powershell
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+py -3.12 -m pip install -r requirements.txt
 ```
 
 ## Run
@@ -28,7 +30,7 @@ python main.py
 配布用 EXE は [LocalTranslationOverlay.exe](D:\AI\Local_Translation\dist\LocalTranslationOverlay\LocalTranslationOverlay.exe) に出力されます。
 
 ```powershell
-& 'C:\Users\keymi\AppData\Local\Programs\Python\Python311\python.exe' -m PyInstaller --clean -y 'D:\AI\Local_Translation\LocalTranslationOverlay.spec'
+& 'C:\Users\keymi\AppData\Local\Programs\Python\Python312\python.exe' -m PyInstaller --clean -y 'D:\AI\Local_Translation\LocalTranslationOverlay.spec'
 ```
 
 ## Current Capabilities
@@ -63,6 +65,8 @@ python main.py
 - 自動取得した `whisper.cpp` 実行ファイルはアプリ配下の `whisper.cpp/<package-id>/` に展開されます
 - Ollama 本体が未導入なら、先にインストールしてください
 - Whisper モデルはアプリ配下の `models/` に保存されます
+- Ollama の接続先は、`11434` が競合した場合でも起動時に自動で空きポートへ切り替わります
+- 切り替わった実行時ホストは設定画面に表示されます
 
 ## Dependency Manifest
 
