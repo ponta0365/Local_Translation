@@ -41,7 +41,7 @@ from app.state import (
     TranscriptionSettings,
     TranslationSettings,
 )
-from audio.capture import list_capture_devices, list_output_devices
+from audio.capture import default_capture_device_name, list_capture_devices, list_output_devices
 
 
 class SettingsWindow(QWidget):
@@ -968,7 +968,7 @@ class SettingsWindow(QWidget):
         self._building = True
         self.audio_capture_device.blockSignals(True)
         self.audio_capture_device.clear()
-        self.audio_capture_device.addItem("既定の取得元", "")
+        self.audio_capture_device.addItem(default_capture_device_name(str(capture_mode or "loopback")), "")
         for device in list_capture_devices(str(capture_mode or "loopback")):
             self.audio_capture_device.addItem(device.name, device.device_id)
         index = 0

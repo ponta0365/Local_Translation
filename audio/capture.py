@@ -93,7 +93,8 @@ class AudioCaptureWorker(QObject):
                     if mono.size == 0:
                         continue
                     block_rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
-                    self.level_ready.emit(block_rms)
+                    block_peak = float(np.max(np.abs(mono))) if mono.size else 0.0
+                    self.level_ready.emit(max(block_rms, block_peak))
                     buffer = np.concatenate((buffer, mono))
                     while buffer.size >= target_chunk_frames and self._running and not self._stop_event.is_set():
                         chunk_samples = buffer[:target_chunk_frames].copy()
@@ -166,6 +167,20 @@ def list_capture_devices(capture_mode: str) -> list[AudioDeviceOption]:
     if mode == "microphone":
         return _list_microphones(include_loopback=False)
     return _list_speakers()
+
+
+def default_capture_device_name(capture_mode: str) -> str:
+    if sc is None:
+        return "既定の取得元"
+    mode = (capture_mode or "loopback").strip().lower()
+    try:
+        if mode == "microphone":
+            microphone = sc.default_microphone()
+            return str(getattr(microphone, "name", "")) or "既定のマイク"
+        speaker = sc.default_speaker()
+        return str(getattr(speaker, "name", "")) or "既定の再生デバイス"
+    except Exception:
+        return "既定の取得元"
 
 
 def _resolve_speaker(selected_device_id: str) -> object | None:
