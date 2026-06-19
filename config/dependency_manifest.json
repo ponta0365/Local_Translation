@@ -1,0 +1,45 @@
+{
+  "whisper_packages": [
+    {
+      "id": "windows-x64-cpu",
+      "label": "Windows x64 CPU (Recommended)",
+      "archive_name": "whisper-bin-x64.zip",
+      "url": "https://sourceforge.net/projects/whisper-cpp.mirror/files/v1.8.4/whisper-bin-x64.zip/download",
+      "executable_name": "whisper-cli.exe"
+    }
+  ],
+  "whisper_models": [
+    {
+      "id": "small.en-q5_1",
+      "label": "small.en-q5_1 (Recommended)",
+      "file_name": "ggml-small.en-q5_1.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin"
+    },
+    {
+      "id": "medium.en-q5_0",
+      "label": "medium.en-q5_0",
+      "file_name": "ggml-medium.en-q5_0.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en-q5_0.bin"
+    },
+    {
+      "id": "base.en",
+      "label": "base.en",
+      "file_name": "ggml-base.en.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+    }
+  ],
+  "ollama_models": [
+    {
+      "id": "translategemma:4b",
+      "label": "translategemma:4b (Recommended)"
+    },
+    {
+      "id": "translategemma:latest",
+      "label": "translategemma:latest"
+    },
+    {
+      "id": "qwen2.5:7b",
+      "label": "qwen2.5:7b"
+    }
+  ]
+}

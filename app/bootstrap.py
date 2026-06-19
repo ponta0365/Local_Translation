@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import ctypes
+import sys
+from pathlib import Path
+
+from logs.logger import configure_logging, get_logger
+from settings.settings_manager import SettingsManager
+from setup.dependency_manager import SetupManager
+from setup.setup_window import SetupDialog
+
+
+def _resolve_runtime_root() -> tuple[Path, Path]:
+    if getattr(sys, "frozen", False):
+        runtime_root = Path(sys.executable).resolve().parent
+        resource_root = Path(getattr(sys, "_MEIPASS", runtime_root)).resolve()
+        return runtime_root, resource_root
+    root = Path(__file__).resolve().parent.parent
+    return root, root
+
+
+def _initialize_ole() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        result = ctypes.windll.ole32.OleInitialize(None)
+    except Exception:
+        return False
+    return result in (0, 1)
+
+
+def _translation_only_missing_dependencies(missing_dependencies) -> bool:
+    blocking_keys = {"whisper_executable", "whisper_model"}
+    return not any(item.key in blocking_keys for item in missing_dependencies) and any(
+        item.key.startswith("ollama_") for item in missing_dependencies
+    )
+
+
+def run() -> int:
+    root_dir, resource_dir = _resolve_runtime_root()
+    configure_logging(root_dir / "logs" / "app.log")
+    logger = get_logger(__name__)
+
+    ole_initialized = _initialize_ole()
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from app.controller import AppController
+        from app.state import SubtitleEntry
+
+        app = QApplication(sys.argv)
+        app.setApplicationName("Local Translation Overlay")
+
+        settings_manager = SettingsManager(root_dir, resource_dir)
+        settings = settings_manager.load()
+        setup_manager = SetupManager(root_dir, resource_dir)
+
+        missing_dependencies = setup_manager.get_missing_dependencies(settings)
+        if missing_dependencies and _translation_only_missing_dependencies(missing_dependencies):
+            settings.translation.enabled = False
+            logger.info("Ollama dependencies are missing; translation has been disabled for this run.")
+            missing_dependencies = setup_manager.get_missing_dependencies(settings)
+
+        runtime_translation_host = settings.translation.host
+        ollama_process = None
+        if settings.translation.enabled:
+            runtime_translation_host, ollama_process = setup_manager.ensure_ollama_server(
+                settings.translation.host,
+                logger.info,
+            )
+            if runtime_translation_host is None:
+                settings.translation.enabled = False
+                logger.info(
+                    "Ollama server is not reachable at %s; translation has been disabled for this run.",
+                    settings.translation.host,
+                )
+            else:
+                if runtime_translation_host != settings.translation.host:
+                    settings.translation.host = runtime_translation_host
+                    settings_manager.save(settings)
+                    logger.info("Translation host updated to %s to avoid port conflict.", runtime_translation_host)
+                logger.info("Translation host for this run: %s", runtime_translation_host)
+
+        if missing_dependencies:
+            setup_dialog = SetupDialog(setup_manager, settings)
+            if setup_dialog.exec() != SetupDialog.DialogCode.Accepted:
+                logger.info("Setup canceled before application startup.")
+                return 0
+            settings_manager.save(settings)
+
+        controller = AppController(
+            settings_manager,
+            setup_manager,
+            settings,
+            root_dir,
+            translation_host_override=runtime_translation_host if runtime_translation_host != settings.translation.host else None,
+            ollama_process=ollama_process,
+        )
+        app.aboutToQuit.connect(controller.shutdown)
+
+        controller.start()
+        controller.update_subtitle(
+            SubtitleEntry(
+                english_text="Phase 5 ready. Start capture to test transcription and translation.",
+                japanese_text="Phase 5 準備完了。開始して文字起こしと翻訳を確認してください。",
+            )
+        )
+
+        logger.info("Application started.")
+        exit_code = app.exec()
+        logger.info("Application exited with code %s.", exit_code)
+        return exit_code
+    finally:
+        if ole_initialized and sys.platform == "win32":
+            ctypes.windll.ole32.OleUninitialize()

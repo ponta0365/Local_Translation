@@ -1,0 +1,795 @@
+from __future__ import annotations
+
+import os
+import json
+import platform
+import socket
+import sys
+from datetime import datetime
+from pathlib import Path
+import subprocess
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.state import (
+    AppSettings,
+    AudioSettings,
+    LoggingSettings,
+    OverlaySettings,
+    SubtitleEntry,
+    TranscriptionSettings,
+    TranslationSettings,
+)
+
+
+class SettingsWindow(QWidget):
+    settings_changed = Signal(AppSettings)
+    save_requested = Signal()
+    test_requested = Signal()
+    start_requested = Signal()
+    stop_requested = Signal()
+    retry_translation_requested = Signal()
+    export_diagnostics_requested = Signal()
+    copy_diagnostics_requested = Signal()
+    open_diagnostics_dialog_requested = Signal()
+
+    def __init__(self, root_dir: Path) -> None:
+        super().__init__()
+        self.setWindowTitle("字幕オーバーレイ設定")
+        self.resize(560, 1040)
+        self._building = False
+        self._current_settings = AppSettings()
+        self._root_dir = root_dir
+        self._model_candidates = self._discover_model_candidates()
+        self._translation_model_candidates = self._discover_translation_model_candidates()
+
+        content = QWidget()
+        root_layout = QVBoxLayout(content)
+        root_layout.addWidget(QLabel("Phase 5 設定"))
+        root_layout.addWidget(self._build_runtime_group())
+        root_layout.addWidget(self._build_audio_group())
+        root_layout.addWidget(self._build_transcription_group())
+        root_layout.addWidget(self._build_translation_group())
+        root_layout.addWidget(self._build_overlay_group())
+        root_layout.addWidget(self._build_logging_group())
+        root_layout.addWidget(self._build_diagnostics_group())
+        root_layout.addWidget(self._build_history_group())
+        root_layout.addStretch(1)
+        root_layout.addLayout(self._build_actions())
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+
+        outer_layout = QVBoxLayout()
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.addWidget(scroll)
+        self.setLayout(outer_layout)
+
+    def _build_runtime_group(self) -> QGroupBox:
+        group = QGroupBox("実行状態")
+        layout = QVBoxLayout()
+        self.runtime_status = QLabel("待機中")
+        self.runtime_status.setWordWrap(True)
+        self.translation_runtime_host = QLabel("翻訳先: 未設定")
+        self.translation_runtime_host.setWordWrap(True)
+        self.start_button = QPushButton("開始")
+        self.stop_button = QPushButton("停止")
+        self.retry_translation_button = QPushButton("翻訳再試行")
+        self.stop_button.setEnabled(False)
+        self.retry_translation_button.setEnabled(True)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.stop_button)
+        buttons.addWidget(self.retry_translation_button)
+
+        self.start_button.clicked.connect(self.start_requested.emit)
+        self.stop_button.clicked.connect(self.stop_requested.emit)
+        self.retry_translation_button.clicked.connect(self.retry_translation_requested.emit)
+
+        layout.addWidget(self.runtime_status)
+        layout.addWidget(self.translation_runtime_host)
+        layout.addLayout(buttons)
+        group.setLayout(layout)
+        return group
+
+    def _build_audio_group(self) -> QGroupBox:
+        group = QGroupBox("音声")
+        form = QFormLayout()
+
+        self.sample_rate = QSpinBox()
+        self.sample_rate.setRange(8000, 48000)
+        self.sample_rate.setSingleStep(1000)
+
+        self.channels = QSpinBox()
+        self.channels.setRange(1, 2)
+
+        self.chunk_seconds = QDoubleSpinBox()
+        self.chunk_seconds.setRange(1.0, 5.0)
+        self.chunk_seconds.setSingleStep(0.5)
+        self.chunk_seconds.setDecimals(1)
+
+        form.addRow("サンプルレート", self.sample_rate)
+        form.addRow("チャンネル数", self.channels)
+        form.addRow("チャンク秒数", self.chunk_seconds)
+        group.setLayout(form)
+
+        for control in (self.sample_rate, self.channels, self.chunk_seconds):
+            self._connect_change(control)
+        return group
+
+    def _build_transcription_group(self) -> QGroupBox:
+        group = QGroupBox("文字起こし")
+        form = QFormLayout()
+
+        self.transcription_enabled = QCheckBox("whisper.cpp を使う")
+        self.transcription_enabled.setChecked(True)
+        self.transcription_model_preset = QComboBox()
+        self.transcription_model_preset.addItem("手動指定", "")
+        for label, path in self._model_candidates:
+            self.transcription_model_preset.addItem(label, path)
+        self.transcription_model = QLineEdit()
+        self.transcription_language = QLineEdit()
+        self.transcription_executable_path = QLineEdit()
+        self.transcription_model_path = QLineEdit()
+        self.transcription_beam_size = QSpinBox()
+        self.transcription_beam_size.setRange(1, 10)
+        self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
+
+        form.addRow(self.transcription_enabled)
+        form.addRow("モデル候補", self.transcription_model_preset)
+        form.addRow("モデル名", self.transcription_model)
+        form.addRow("言語", self.transcription_language)
+        form.addRow("実行ファイル", self.transcription_executable_path)
+        form.addRow("モデルファイル", self.transcription_model_path)
+        form.addRow("Beam Size", self.transcription_beam_size)
+        form.addRow(self.transcription_aggressive_filter)
+        group.setLayout(form)
+
+        self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
+
+        for control in (
+            self.transcription_enabled,
+            self.transcription_model,
+            self.transcription_language,
+            self.transcription_executable_path,
+            self.transcription_model_path,
+            self.transcription_beam_size,
+            self.transcription_aggressive_filter,
+        ):
+            self._connect_change(control)
+        return group
+
+    def _build_translation_group(self) -> QGroupBox:
+        group = QGroupBox("翻訳")
+        form = QFormLayout()
+
+        self.translation_enabled = QCheckBox("Ollama で翻訳する")
+        self.translation_enabled.setChecked(True)
+        self.translation_model_preset = QComboBox()
+        self.translation_model_preset.addItem("手動指定", "")
+        for model_name in self._translation_model_candidates:
+            self.translation_model_preset.addItem(model_name, model_name)
+        self.translation_model = QLineEdit()
+        self.translation_host = QLineEdit()
+        self.translation_temperature = QDoubleSpinBox()
+        self.translation_temperature.setRange(0.0, 1.5)
+        self.translation_temperature.setSingleStep(0.1)
+        self.translation_temperature.setDecimals(2)
+
+        form.addRow(self.translation_enabled)
+        form.addRow("翻訳モデル候補", self.translation_model_preset)
+        form.addRow("翻訳モデル", self.translation_model)
+        form.addRow("Ollama Host", self.translation_host)
+        form.addRow("Temperature", self.translation_temperature)
+        group.setLayout(form)
+
+        self.translation_model_preset.currentIndexChanged.connect(self._apply_selected_translation_model)
+
+        for control in (
+            self.translation_enabled,
+            self.translation_model,
+            self.translation_host,
+            self.translation_temperature,
+        ):
+            self._connect_change(control)
+        return group
+
+    def _build_overlay_group(self) -> QGroupBox:
+        group = QGroupBox("オーバーレイ")
+        form = QFormLayout()
+
+        self.show_overlay = QCheckBox("表示する")
+        self.show_english = QCheckBox("英語を表示")
+        self.show_japanese = QCheckBox("日本語を表示")
+        self.click_through = QCheckBox("クリック透過")
+        self.always_on_top = QCheckBox("常に最前面")
+
+        self.font_size_english = QSpinBox()
+        self.font_size_english.setRange(10, 96)
+        self.font_size_japanese = QSpinBox()
+        self.font_size_japanese.setRange(10, 96)
+
+        self.overlay_width = QSpinBox()
+        self.overlay_width.setRange(300, 3000)
+        self.max_lines = QSpinBox()
+        self.max_lines.setRange(1, 10)
+        self.position_x = QSpinBox()
+        self.position_x.setRange(-5000, 5000)
+        self.position_y = QSpinBox()
+        self.position_y.setRange(-5000, 5000)
+
+        self.line_spacing = QDoubleSpinBox()
+        self.line_spacing.setRange(0.8, 2.5)
+        self.line_spacing.setSingleStep(0.05)
+        self.line_spacing.setDecimals(2)
+
+        self.background_opacity = QDoubleSpinBox()
+        self.background_opacity.setRange(0.05, 1.0)
+        self.background_opacity.setSingleStep(0.05)
+        self.background_opacity.setDecimals(2)
+
+        self.font_family_english = QLineEdit()
+        self.font_family_japanese = QLineEdit()
+        self.text_color_english = QLineEdit()
+        self.text_color_japanese = QLineEdit()
+        self.background_color = QLineEdit()
+
+        form.addRow(self.show_overlay)
+        form.addRow(self.show_english)
+        form.addRow(self.show_japanese)
+        form.addRow(self.click_through)
+        form.addRow(self.always_on_top)
+        form.addRow("英語フォントサイズ", self.font_size_english)
+        form.addRow("日本語フォントサイズ", self.font_size_japanese)
+        form.addRow("横幅", self.overlay_width)
+        form.addRow("最大行数", self.max_lines)
+        form.addRow("行間", self.line_spacing)
+        form.addRow("背景透明度", self.background_opacity)
+        form.addRow("位置 X", self.position_x)
+        form.addRow("位置 Y", self.position_y)
+        form.addRow("英語フォント", self.font_family_english)
+        form.addRow("日本語フォント", self.font_family_japanese)
+        form.addRow("英語文字色", self.text_color_english)
+        form.addRow("日本語文字色", self.text_color_japanese)
+        form.addRow("背景色", self.background_color)
+        group.setLayout(form)
+
+        controls = [
+            self.show_overlay,
+            self.show_english,
+            self.show_japanese,
+            self.click_through,
+            self.always_on_top,
+            self.font_size_english,
+            self.font_size_japanese,
+            self.overlay_width,
+            self.max_lines,
+            self.position_x,
+            self.position_y,
+            self.line_spacing,
+            self.background_opacity,
+            self.font_family_english,
+            self.font_family_japanese,
+            self.text_color_english,
+            self.text_color_japanese,
+            self.background_color,
+        ]
+        for control in controls:
+            self._connect_change(control)
+
+        return group
+
+    def _build_logging_group(self) -> QGroupBox:
+        group = QGroupBox("保存")
+        form = QFormLayout()
+        self.logging_enabled = QCheckBox("字幕保存を有効にする")
+        self.logging_save_history = QCheckBox("字幕履歴を JSON Lines で保存")
+        self.logging_save_srt = QCheckBox("SRT を保存")
+        form.addRow(self.logging_enabled)
+        form.addRow(self.logging_save_history)
+        form.addRow(self.logging_save_srt)
+        group.setLayout(form)
+        for control in (self.logging_enabled, self.logging_save_history, self.logging_save_srt):
+            self._connect_change(control)
+        return group
+
+    def _build_history_group(self) -> QGroupBox:
+        group = QGroupBox("字幕履歴")
+        layout = QVBoxLayout()
+        self.history_view = QPlainTextEdit()
+        self.history_view.setReadOnly(True)
+        self.history_view.setMaximumBlockCount(200)
+        self.history_view.setPlaceholderText("ここに最新の字幕履歴が表示されます。")
+        self.history_view.setFixedHeight(180)
+        layout.addWidget(self.history_view)
+        group.setLayout(layout)
+        return group
+
+    def _build_diagnostics_group(self) -> QGroupBox:
+        group = QGroupBox("診断")
+        layout = QVBoxLayout()
+        self.diagnostics_view = QPlainTextEdit()
+        self.diagnostics_view.setReadOnly(True)
+        self.diagnostics_view.setMaximumBlockCount(500)
+        self.diagnostics_view.setPlaceholderText("起動診断と最近のログを表示します。")
+        self.diagnostics_view.setFixedHeight(220)
+        self.refresh_diagnostics_button = QPushButton("診断を更新")
+        self.open_diagnostics_dialog_button = QPushButton("別ウィンドウで開く")
+        self.open_log_folder_button = QPushButton("ログフォルダを開く")
+        self.export_diagnostics_button = QPushButton("診断をJSON保存")
+        self.copy_diagnostics_button = QPushButton("診断をコピー")
+        self.refresh_diagnostics_button.clicked.connect(self.refresh_diagnostics)
+        self.open_diagnostics_dialog_button.clicked.connect(self.open_diagnostics_dialog_requested.emit)
+        self.open_log_folder_button.clicked.connect(self.open_log_folder)
+        self.export_diagnostics_button.clicked.connect(self.export_diagnostics_requested.emit)
+        self.copy_diagnostics_button.clicked.connect(self.copy_diagnostics_requested.emit)
+        layout.addWidget(self.diagnostics_view)
+        layout.addWidget(self.refresh_diagnostics_button)
+        layout.addWidget(self.open_diagnostics_dialog_button)
+        layout.addWidget(self.open_log_folder_button)
+        layout.addWidget(self.export_diagnostics_button)
+        layout.addWidget(self.copy_diagnostics_button)
+        group.setLayout(layout)
+        return group
+
+    def _build_actions(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        test_button = QPushButton("テスト字幕")
+        save_button = QPushButton("設定保存")
+        close_button = QPushButton("閉じる")
+
+        test_button.clicked.connect(self.test_requested.emit)
+        save_button.clicked.connect(self.save_requested.emit)
+        close_button.clicked.connect(self.close)
+
+        layout.addWidget(test_button)
+        layout.addWidget(save_button)
+        layout.addWidget(close_button)
+        return layout
+
+    def set_settings(self, settings: AppSettings) -> None:
+        self._building = True
+        self._current_settings = settings
+        overlay = settings.overlay
+        audio = settings.audio
+        transcription = settings.transcription
+        translation = settings.translation
+        logging_settings = settings.logging
+        self.sample_rate.setValue(audio.sample_rate)
+        self.channels.setValue(audio.channels)
+        self.chunk_seconds.setValue(audio.chunk_seconds)
+        self.transcription_enabled.setChecked(transcription.enabled)
+        self.transcription_model.setText(transcription.model)
+        self.transcription_language.setText(transcription.language)
+        self.transcription_executable_path.setText(transcription.executable_path)
+        self.transcription_model_path.setText(transcription.model_path)
+        self.transcription_beam_size.setValue(transcription.beam_size)
+        self.transcription_aggressive_filter.setChecked(transcription.aggressive_filter)
+        self._select_model_preset(transcription.model_path)
+        self.translation_enabled.setChecked(translation.enabled)
+        self.translation_model.setText(translation.model)
+        self.translation_host.setText(translation.host)
+        self.translation_temperature.setValue(translation.temperature)
+        self._select_translation_model_preset(translation.model)
+        self.logging_enabled.setChecked(logging_settings.enabled)
+        self.logging_save_history.setChecked(logging_settings.save_history)
+        self.logging_save_srt.setChecked(logging_settings.save_srt)
+        self.show_overlay.setChecked(overlay.show_overlay)
+        self.show_english.setChecked(overlay.show_english)
+        self.show_japanese.setChecked(overlay.show_japanese)
+        self.click_through.setChecked(overlay.click_through)
+        self.always_on_top.setChecked(overlay.always_on_top)
+        self.font_size_english.setValue(overlay.font_size_english)
+        self.font_size_japanese.setValue(overlay.font_size_japanese)
+        self.overlay_width.setValue(overlay.width)
+        self.max_lines.setValue(overlay.max_lines)
+        self.position_x.setValue(overlay.position_x)
+        self.position_y.setValue(overlay.position_y)
+        self.line_spacing.setValue(overlay.line_spacing)
+        self.background_opacity.setValue(overlay.background_opacity)
+        self.font_family_english.setText(overlay.font_family_english)
+        self.font_family_japanese.setText(overlay.font_family_japanese)
+        self.text_color_english.setText(overlay.text_color_english)
+        self.text_color_japanese.setText(overlay.text_color_japanese)
+        self.background_color.setText(overlay.background_color)
+        self._building = False
+
+    def set_runtime_status(self, text: str) -> None:
+        self.runtime_status.setText(text)
+
+    def set_translation_runtime_host(self, host: str | None) -> None:
+        if not host:
+            self.translation_runtime_host.setText("翻訳先: 無効")
+            return
+        self.translation_runtime_host.setText(f"翻訳先: {host}")
+
+    def show_running_state(self, is_running: bool) -> None:
+        self.start_button.setEnabled(not is_running)
+        self.stop_button.setEnabled(is_running)
+        self.retry_translation_button.setEnabled(is_running)
+
+    def set_history_entries(self, entries: list[SubtitleEntry]) -> None:
+        self.history_view.clear()
+        for entry in entries:
+            self.history_view.appendPlainText(self._format_history_entry(entry))
+
+    def append_history_entry(self, entry: SubtitleEntry) -> None:
+        self.history_view.appendPlainText(self._format_history_entry(entry))
+        scrollbar = self.history_view.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
+
+    def refresh_diagnostics(self) -> None:
+        lines: list[str] = []
+        log_path = self._root_dir / "logs" / "app.log"
+        lines.append(f"更新時刻: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        lines.append(f"ログ: {log_path}")
+        if log_path.exists():
+            try:
+                log_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                summary = self._build_log_summary(log_lines)
+                if summary:
+                    lines.append("要約:")
+                    lines.extend(f"  {line}" for line in summary)
+                recent = log_lines[-8:]
+                if recent:
+                    lines.append("最新ログ:")
+                    lines.extend(f"  {line}" for line in recent)
+                if not log_lines:
+                    lines.append("ログはまだありません。")
+            except Exception as exc:
+                lines.append(f"ログ読み込み失敗: {exc}")
+        else:
+            lines.append("ログファイルがまだ作成されていません。")
+        self.diagnostics_view.setPlainText("\n".join(lines))
+        scrollbar = self.diagnostics_view.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
+
+    def build_diagnostics_snapshot(self) -> dict:
+        log_path = self._root_dir / "logs" / "app.log"
+        summary_lines: list[str] = []
+        recent_lines: list[str] = []
+        if log_path.exists():
+            try:
+                log_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                summary_lines = self._build_log_summary(log_lines)
+                recent_lines = log_lines[-8:]
+            except Exception as exc:
+                recent_lines = [f"ログ読み込み失敗: {exc}"]
+        dependency_state = self._build_dependency_snapshot()
+        return {
+            "generated_at": datetime.now().isoformat(timespec="seconds"),
+            "log_path": str(log_path),
+            "summary": summary_lines,
+            "recent": recent_lines,
+            "runtime_status": self.runtime_status.text(),
+            "translation_host": self.translation_runtime_host.text(),
+            "environment": self._build_environment_info(),
+            "dependencies": dependency_state,
+        }
+
+    def export_diagnostics_json(self) -> Path:
+        diagnostics_dir = self._root_dir / "logs"
+        diagnostics_dir.mkdir(parents=True, exist_ok=True)
+        snapshot = self.build_diagnostics_snapshot()
+        output_path = diagnostics_dir / f"diagnostics_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        output_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+        return output_path
+
+    def copy_diagnostics_text(self) -> str:
+        snapshot = self.build_diagnostics_snapshot()
+        lines = [
+            f"生成時刻: {snapshot['generated_at']}",
+            f"ログ: {snapshot['log_path']}",
+            f"実行状態: {snapshot['runtime_status']}",
+        ]
+        translation_host = snapshot.get("translation_host")
+        if translation_host:
+            lines.append(str(translation_host))
+        environment = snapshot.get("environment") or {}
+        if environment:
+            lines.append("起動環境:")
+            lines.extend(f"- {key}: {value}" for key, value in environment.items())
+        if snapshot["summary"]:
+            lines.append("要約:")
+            lines.extend(f"- {line}" for line in snapshot["summary"])
+        if snapshot["recent"]:
+            lines.append("最新ログ:")
+            lines.extend(f"- {line}" for line in snapshot["recent"])
+        return "\n".join(lines)
+
+    def open_log_folder(self) -> None:
+        log_dir = self._root_dir / "logs"
+        try:
+            os.startfile(log_dir)
+            self.set_runtime_status(f"ログフォルダを開きました: {log_dir}")
+        except Exception as exc:
+            self.set_runtime_status(f"ログフォルダを開けませんでした: {exc}")
+
+    @staticmethod
+    def _build_log_summary(log_lines: list[str]) -> list[str]:
+        keywords = ("ERROR", "WARNING", "Ollama", "translation", "Transcription", "setup", "起動", "復旧", "接続")
+        picked: list[str] = []
+        for line in reversed(log_lines):
+            if any(keyword in line for keyword in keywords):
+                picked.append(line)
+            if len(picked) >= 6:
+                break
+        picked.reverse()
+        return picked
+
+    def _build_environment_info(self) -> dict[str, str]:
+        return {
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "machine": platform.machine(),
+            "processor": platform.processor() or "unknown",
+            "hostname": socket.gethostname(),
+            "cwd": str(Path.cwd()),
+            "root_dir": str(self._root_dir),
+            "frozen": str(bool(getattr(sys, "frozen", False))),
+        }
+
+    def _build_dependency_snapshot(self) -> list[dict[str, str]]:
+        settings = self._current_settings
+        items: list[dict[str, str]] = []
+        items.append(
+            {
+                "key": "audio_channels",
+                "title": "音声チャンネル数",
+                "status": "OK",
+                "detail": str(settings.audio.channels),
+            }
+        )
+        items.append(
+            {
+                "key": "whisper_executable",
+                "title": "whisper.cpp 実行ファイル",
+                "status": "OK" if settings.transcription.executable_path else "NG",
+                "detail": settings.transcription.executable_path or "未設定",
+            }
+        )
+        items.append(
+            {
+                "key": "whisper_model",
+                "title": "Whisper モデル",
+                "status": "OK" if settings.transcription.model_path else "NG",
+                "detail": settings.transcription.model_path or "未設定",
+            }
+        )
+        items.append(
+            {
+                "key": "ollama_host",
+                "title": "Ollama 接続先",
+                "status": "OK" if settings.translation.enabled else "NG",
+                "detail": settings.translation.host,
+            }
+        )
+        items.append(
+            {
+                "key": "translation_model",
+                "title": "翻訳モデル",
+                "status": "OK" if settings.translation.model else "NG",
+                "detail": settings.translation.model or "未設定",
+            }
+        )
+        items.append(
+            {
+                "key": "logging",
+                "title": "保存設定",
+                "status": "OK" if settings.logging.enabled else "NG",
+                "detail": f"history={settings.logging.save_history}, srt={settings.logging.save_srt}",
+            }
+        )
+        return items
+
+    def _emit_settings(self) -> None:
+        if self._building:
+            return
+        self._current_settings.audio = self._collect_audio_settings()
+        self._current_settings.transcription = self._collect_transcription_settings()
+        self._current_settings.translation = self._collect_translation_settings()
+        self._current_settings.logging = self._collect_logging_settings()
+        self._current_settings.overlay = self._collect_overlay_settings()
+        self.settings_changed.emit(self._current_settings)
+
+    def _collect_audio_settings(self) -> AudioSettings:
+        return AudioSettings(
+            sample_rate=self.sample_rate.value(),
+            channels=self.channels.value(),
+            chunk_seconds=self.chunk_seconds.value(),
+        )
+
+    def _collect_transcription_settings(self) -> TranscriptionSettings:
+        return TranscriptionSettings(
+            engine="whisper_cpp",
+            model=self.transcription_model.text().strip() or "small",
+            language=self.transcription_language.text().strip() or "en",
+            executable_path=self.transcription_executable_path.text().strip(),
+            model_path=self.transcription_model_path.text().strip(),
+            enabled=self.transcription_enabled.isChecked(),
+            beam_size=self.transcription_beam_size.value(),
+            aggressive_filter=self.transcription_aggressive_filter.isChecked(),
+        )
+
+    def _collect_translation_settings(self) -> TranslationSettings:
+        return TranslationSettings(
+            engine="ollama",
+            model=self.translation_model.text().strip(),
+            temperature=self.translation_temperature.value(),
+            enabled=self.translation_enabled.isChecked(),
+            host=self.translation_host.text().strip() or "http://127.0.0.1:11434",
+        )
+
+    def _collect_logging_settings(self) -> LoggingSettings:
+        return LoggingSettings(
+            enabled=self.logging_enabled.isChecked(),
+            save_history=self.logging_save_history.isChecked(),
+            save_srt=self.logging_save_srt.isChecked(),
+        )
+
+    def _collect_overlay_settings(self) -> OverlaySettings:
+        return OverlaySettings(
+            show_overlay=self.show_overlay.isChecked(),
+            show_english=self.show_english.isChecked(),
+            show_japanese=self.show_japanese.isChecked(),
+            font_size_english=self.font_size_english.value(),
+            font_size_japanese=self.font_size_japanese.value(),
+            font_family_english=self.font_family_english.text().strip() or "Segoe UI",
+            font_family_japanese=self.font_family_japanese.text().strip() or "Yu Gothic UI",
+            text_color_english=self.text_color_english.text().strip() or "#FFFFFF",
+            text_color_japanese=self.text_color_japanese.text().strip() or "#FFF2A8",
+            background_color=self.background_color.text().strip() or "#000000",
+            background_opacity=self.background_opacity.value(),
+            width=self.overlay_width.value(),
+            max_lines=self.max_lines.value(),
+            line_spacing=self.line_spacing.value(),
+            position_x=self.position_x.value(),
+            position_y=self.position_y.value(),
+            click_through=self.click_through.isChecked(),
+            always_on_top=self.always_on_top.isChecked(),
+        )
+
+    def _apply_selected_model_preset(self) -> None:
+        if self._building:
+            return
+        selected_path = self.transcription_model_preset.currentData()
+        if not selected_path:
+            self._emit_settings()
+            return
+        path = Path(selected_path)
+        model_name = path.stem.removeprefix("ggml-")
+        self.transcription_model.setText(model_name)
+        self.transcription_model_path.setText(str(path))
+        self._emit_settings()
+
+    def _apply_selected_translation_model(self) -> None:
+        if self._building:
+            return
+        selected_model = self.translation_model_preset.currentData()
+        if not selected_model:
+            self._emit_settings()
+            return
+        self.translation_model.setText(str(selected_model))
+        self._emit_settings()
+
+    def _select_model_preset(self, model_path: str) -> None:
+        normalized = str(Path(model_path)) if model_path else ""
+        index = 0
+        for candidate_index in range(1, self.transcription_model_preset.count()):
+            data = self.transcription_model_preset.itemData(candidate_index)
+            if data and str(Path(data)) == normalized:
+                index = candidate_index
+                break
+        self.transcription_model_preset.setCurrentIndex(index)
+
+    def _select_translation_model_preset(self, model_name: str) -> None:
+        index = 0
+        for candidate_index in range(1, self.translation_model_preset.count()):
+            data = self.translation_model_preset.itemData(candidate_index)
+            if data == model_name:
+                index = candidate_index
+                break
+        self.translation_model_preset.setCurrentIndex(index)
+
+    def _discover_model_candidates(self) -> list[tuple[str, str]]:
+        models_dir = self._root_dir / "models"
+        if not models_dir.exists():
+            return []
+        candidates: list[tuple[str, str]] = []
+        for path in sorted(models_dir.glob("ggml-*.bin")):
+            if path.name.startswith("for-tests-"):
+                continue
+            label = path.stem.removeprefix("ggml-")
+            candidates.append((label, str(path)))
+        return candidates
+
+    @staticmethod
+    def _discover_translation_model_candidates() -> list[str]:
+        startupinfo = None
+        creationflags = 0
+        if hasattr(subprocess, "STARTUPINFO") and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            creationflags = subprocess.CREATE_NO_WINDOW
+        try:
+            completed = subprocess.run(
+                ["ollama", "list"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+                timeout=10,
+            )
+        except Exception:
+            return ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
+
+        if completed.returncode != 0:
+            return ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
+
+        models: list[str] = []
+        lines = completed.stdout.splitlines()
+        for line in lines[1:]:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            parts = stripped.split()
+            if parts:
+                models.append(parts[0])
+        fallback = ["translategemma:latest", "translategemma:4b", "qwen2.5:7b"]
+        for model in fallback:
+            if model not in models:
+                models.append(model)
+        return models
+
+    def _connect_change(self, control) -> None:
+        if hasattr(control, "valueChanged"):
+            control.valueChanged.connect(lambda *_: self._emit_settings())
+        elif hasattr(control, "textChanged"):
+            control.textChanged.connect(lambda *_: self._emit_settings())
+        elif hasattr(control, "stateChanged"):
+            control.stateChanged.connect(lambda *_: self._emit_settings())
+
+    @staticmethod
+    def _format_history_entry(entry: SubtitleEntry) -> str:
+        start = "--:--"
+        end = "--:--"
+        if entry.start_time is not None:
+            minutes, seconds = divmod(int(entry.start_time), 60)
+            start = f"{minutes:02}:{seconds:02}"
+        if entry.end_time is not None:
+            minutes, seconds = divmod(int(entry.end_time), 60)
+            end = f"{minutes:02}:{seconds:02}"
+        english = entry.english_text or ""
+        japanese = entry.japanese_text or ""
+        return f"[{start} - {end}] {english}\n{japanese}\n"
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            return
+        super().keyPressEvent(event)
+
+
+

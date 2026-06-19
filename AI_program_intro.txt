@@ -1,0 +1,49 @@
+Local Translation Overlay プログラム紹介
+
+このプログラムは、Windows 11 上で動作するローカル字幕オーバーレイアプリです。
+システム音声を WASAPI loopback で取得し、whisper.cpp で英語文字起こしを行い、必要に応じて Ollama で日本語翻訳して、画面上に字幕を重ね表示します。
+
+主な機能
+- 透明なオーバーレイ字幕表示
+- 英語 / 日本語の2段字幕
+- WASAPI loopback による音声取得
+- whisper.cpp による文字起こし
+- Ollama による翻訳
+- 字幕履歴表示
+- JSONL / SRT 保存
+- 初回セットアップ画面で外部依存を取得
+
+構成
+- `main.py` : 起動エントリポイント
+- `app/bootstrap.py` : 起動処理、依存確認、Ollama 起動管理
+- `app/controller.py` : 画面、音声、文字起こし、翻訳の統括
+- `audio/` : 音声取得
+- `transcription/` : whisper.cpp 実行と文字起こし処理
+- `translation/` : Ollama 翻訳処理
+- `overlay/` : 字幕オーバーレイ表示
+- `ui/` : 設定画面
+- `setup/` : 初回セットアップと依存取得
+- `logs/` : 実行ログと履歴出力
+- `config/` : 設定ファイル
+
+実行方法
+```powershell
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force
+& .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python main.py
+```
+
+補足
+- `ollama.exe` はインストール済みである必要があります
+- Ollama サーバーはアプリ側で起動を試みます
+- whisper.cpp の実行ファイルとモデルは初回セットアップまたは設定画面で指定します
+- 設定により、翻訳機能だけ無効化して文字起こしのみ動かすこともできます
+
+トラブルシュートの要点
+- `WinError 10061` は Ollama サーバーが起動していない、または別ポートで動いている可能性があります
+- ログは `logs/app.log` を確認します
+- Whisper モデル候補は `root_dir/models` を参照します
+
+別AIに説明する場合は、このアプリが「ローカル音声取得 + 文字起こし + 翻訳 + オーバーレイ表示」をまとめたデスクトップアプリであることを伝えると把握しやすいです。

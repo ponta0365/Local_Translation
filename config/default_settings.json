@@ -1,0 +1,49 @@
+{
+  "overlay": {
+    "show_overlay": true,
+    "show_english": true,
+    "show_japanese": true,
+    "font_size_english": 24,
+    "font_size_japanese": 28,
+    "font_family_english": "Segoe UI",
+    "font_family_japanese": "Yu Gothic UI",
+    "text_color_english": "#FFFFFF",
+    "text_color_japanese": "#FFF2A8",
+    "background_color": "#000000",
+    "background_opacity": 0.55,
+    "width": 1200,
+    "max_lines": 4,
+    "line_spacing": 1.15,
+    "position_x": 200,
+    "position_y": 800,
+    "click_through": false,
+    "always_on_top": true
+  },
+  "audio": {
+    "sample_rate": 16000,
+    "channels": 1,
+    "chunk_seconds": 2.0
+  },
+  "transcription": {
+    "engine": "whisper_cpp",
+    "model": "small.en-q5_1",
+    "language": "en",
+    "executable_path": "",
+    "model_path": "",
+    "enabled": true,
+    "beam_size": 1,
+    "aggressive_filter": false
+  },
+  "translation": {
+    "engine": "ollama",
+    "model": "translategemma:4b",
+    "temperature": 0.2,
+    "enabled": true,
+    "host": "http://127.0.0.1:11434"
+  },
+  "logging": {
+    "enabled": true,
+    "save_history": true,
+    "save_srt": false
+  }
+}

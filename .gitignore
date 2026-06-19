@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Build outputs
+build/
+dist/
+
+# Runtime data
+logs/
+*.log
+
+# Local installers and archives
+*.exe
+*.zip
+*.7z
+
+# Editor cruft
+.DS_Store
+Thumbs.db

@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from threading import Event
+
+import numpy as np
+from PySide6.QtCore import QObject, Signal, Slot
+
+from app.state import AudioSettings
+from logs.logger import get_logger
+
+try:
+    import soundcard as sc
+except ImportError:  # pragma: no cover - handled at runtime
+    sc = None
+
+
+@dataclass
+class AudioChunk:
+    samples: np.ndarray
+    sample_rate: int
+    start_time: float
+    end_time: float
+    rms_level: float
+
+
+class AudioCaptureWorker(QObject):
+    chunk_ready = Signal(object)
+    status_changed = Signal(str)
+    error_occurred = Signal(str)
+    finished = Signal()
+
+    def __init__(self, settings: AudioSettings) -> None:
+        super().__init__()
+        self._logger = get_logger(__name__)
+        self._settings = settings
+        self._running = False
+        self._stop_event = Event()
+
+    @Slot()
+    def run(self) -> None:
+        if sc is None:
+            message = "soundcard がインストールされていないため音声取得を開始できません。"
+            self.error_occurred.emit(message)
+            self.finished.emit()
+            return
+
+        self._running = True
+        self._stop_event.clear()
+        try:
+            speaker = sc.default_speaker()
+            if speaker is None:
+                raise RuntimeError("デフォルト再生デバイスが見つかりません。")
+            microphone = sc.get_microphone(id=str(speaker.id), include_loopback=True)
+            if microphone is None:
+                raise RuntimeError("WASAPI loopback デバイスを取得できません。")
+
+            target_rate = int(self._settings.sample_rate)
+            block_frames = max(256, int(target_rate * 0.1))
+            target_chunk_frames = max(block_frames, int(target_rate * self._settings.chunk_seconds))
+            self.status_changed.emit(f"音声取得開始: {speaker.name}")
+            self._logger.info("Audio capture started on device: %s", speaker.name)
+
+            with microphone.recorder(samplerate=target_rate, channels=self._settings.channels) as recorder:
+                chunk_index = 0
+                buffer = np.empty(0, dtype=np.float32)
+                while self._running and not self._stop_event.is_set():
+                    data = recorder.record(numframes=block_frames)
+                    if self._stop_event.is_set():
+                        break
+                    mono = _to_mono(data)
+                    if mono.size == 0:
+                        continue
+                    buffer = np.concatenate((buffer, mono))
+                    while buffer.size >= target_chunk_frames and self._running and not self._stop_event.is_set():
+                        chunk_samples = buffer[:target_chunk_frames].copy()
+                        buffer = buffer[target_chunk_frames:]
+                        start_time = chunk_index * self._settings.chunk_seconds
+                        end_time = start_time + (chunk_samples.size / target_rate)
+                        rms_level = float(np.sqrt(np.mean(np.square(chunk_samples)))) if chunk_samples.size else 0.0
+                        chunk = AudioChunk(
+                            samples=chunk_samples,
+                            sample_rate=target_rate,
+                            start_time=start_time,
+                            end_time=end_time,
+                            rms_level=rms_level,
+                        )
+                        self.chunk_ready.emit(chunk)
+                        chunk_index += 1
+                if self._stop_event.is_set():
+                    buffer = np.empty(0, dtype=np.float32)
+        except Exception as exc:  # pragma: no cover - hardware dependent
+            self._logger.exception("Audio capture failed.")
+            self.error_occurred.emit(str(exc))
+        finally:
+            self._running = False
+            self.status_changed.emit("音声取得停止")
+            self._logger.info("Audio capture stopped.")
+            self.finished.emit()
+
+    @Slot()
+    def stop(self) -> None:
+        self._running = False
+        self._stop_event.set()
+
+
+def _to_mono(data: np.ndarray) -> np.ndarray:
+    array = np.asarray(data, dtype=np.float32)
+    if array.ndim == 1:
+        return array
+    if array.ndim == 2:
+        return np.mean(array, axis=1, dtype=np.float32)
+    return np.empty(0, dtype=np.float32)
