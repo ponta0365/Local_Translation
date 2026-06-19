@@ -38,6 +38,7 @@ class AudioSettings:
     sample_rate: int = 16000
     channels: int = 1
     chunk_seconds: float = DEFAULT_AUDIO_CHUNK_SECONDS
+    output_device_id: str = ""
 
 
 @dataclass

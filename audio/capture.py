@@ -34,6 +34,12 @@ class AudioChunk:
     rms_level: float
 
 
+@dataclass
+class AudioDeviceOption:
+    device_id: str
+    name: str
+
+
 class AudioCaptureWorker(QObject):
     chunk_ready = Signal(object)
     status_changed = Signal(str)
@@ -58,9 +64,9 @@ class AudioCaptureWorker(QObject):
         self._running = True
         self._stop_event.clear()
         try:
-            speaker = sc.default_speaker()
+            speaker = _resolve_speaker(self._settings.output_device_id)
             if speaker is None:
-                raise RuntimeError("デフォルト再生デバイスが見つかりません。")
+                raise RuntimeError("音声取得元の再生デバイスが見つかりません。")
             microphone = sc.get_microphone(id=str(speaker.id), include_loopback=True)
             if microphone is None:
                 raise RuntimeError("WASAPI loopback デバイスを取得できません。")
@@ -112,6 +118,43 @@ class AudioCaptureWorker(QObject):
     def stop(self) -> None:
         self._running = False
         self._stop_event.set()
+
+
+def list_output_devices() -> list[AudioDeviceOption]:
+    if sc is None:
+        return []
+    devices: list[AudioDeviceOption] = []
+    seen: set[str] = set()
+    try:
+        speakers = sc.all_speakers()
+    except Exception:
+        return []
+    for speaker in speakers:
+        device_id = str(getattr(speaker, "id", ""))
+        name = str(getattr(speaker, "name", "")).strip()
+        if not device_id or device_id in seen:
+            continue
+        seen.add(device_id)
+        devices.append(AudioDeviceOption(device_id=device_id, name=name or device_id))
+    devices.sort(key=lambda item: item.name.lower())
+    return devices
+
+
+def _resolve_speaker(selected_device_id: str) -> object | None:
+    if sc is None:
+        return None
+    if selected_device_id:
+        try:
+            speakers = sc.all_speakers()
+        except Exception:
+            speakers = []
+        for speaker in speakers:
+            if str(getattr(speaker, "id", "")) == selected_device_id:
+                return speaker
+    try:
+        return sc.default_speaker()
+    except Exception:
+        return None
 
 
 def _to_mono(data: np.ndarray) -> np.ndarray:

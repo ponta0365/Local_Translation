@@ -39,6 +39,7 @@ from app.state import (
     TranscriptionSettings,
     TranslationSettings,
 )
+from audio.capture import list_output_devices
 
 
 class SettingsWindow(QWidget):
@@ -120,6 +121,8 @@ class SettingsWindow(QWidget):
         group = QGroupBox("音声")
         form = QFormLayout()
 
+        self.audio_output_device = QComboBox()
+        self.audio_output_device_refresh_button = QPushButton("一覧更新")
         self.sample_rate = QSpinBox()
         self.sample_rate.setRange(8000, 48000)
         self.sample_rate.setSingleStep(1000)
@@ -132,13 +135,25 @@ class SettingsWindow(QWidget):
         self.chunk_seconds.setSingleStep(0.5)
         self.chunk_seconds.setDecimals(1)
 
+        self._refresh_audio_output_devices()
+
+        device_row_widget = QWidget()
+        device_row = QHBoxLayout(device_row_widget)
+        device_row.setContentsMargins(0, 0, 0, 0)
+        device_row.addWidget(self.audio_output_device)
+        device_row.addWidget(self.audio_output_device_refresh_button)
+
         form.addRow("サンプルレート", self.sample_rate)
         form.addRow("チャンネル数", self.channels)
         form.addRow("チャンク秒数", self.chunk_seconds)
+        form.addRow("音声出力デバイス", device_row_widget)
         group.setLayout(form)
 
+        self.audio_output_device_refresh_button.clicked.connect(self._refresh_audio_output_devices)
+        self.audio_output_device.currentIndexChanged.connect(self._emit_settings)
         for control in (self.sample_rate, self.channels, self.chunk_seconds):
             self._connect_change(control)
+        self._connect_change(self.audio_output_device)
         return group
 
     def _build_transcription_group(self) -> QGroupBox:
@@ -406,6 +421,7 @@ class SettingsWindow(QWidget):
         self.sample_rate.setValue(audio.sample_rate)
         self.channels.setValue(audio.channels)
         self.chunk_seconds.setValue(audio.chunk_seconds)
+        self._select_audio_output_device(audio.output_device_id)
         self.transcription_enabled.setChecked(transcription.enabled)
         self.transcription_model.setText(transcription.model)
         self.transcription_language.setText(transcription.language)
@@ -595,6 +611,14 @@ class SettingsWindow(QWidget):
         )
         items.append(
             {
+                "key": "audio_output_device",
+                "title": "音声出力デバイス",
+                "status": "OK" if settings.audio.output_device_id else "NG",
+                "detail": settings.audio.output_device_id or "未設定",
+            }
+        )
+        items.append(
+            {
                 "key": "whisper_executable",
                 "title": "whisper.cpp 実行ファイル",
                 "status": "OK" if settings.transcription.executable_path else "NG",
@@ -658,6 +682,7 @@ class SettingsWindow(QWidget):
             sample_rate=self.sample_rate.value(),
             channels=self.channels.value(),
             chunk_seconds=self.chunk_seconds.value(),
+            output_device_id=self.audio_output_device.currentData() or "",
         )
 
     def _collect_transcription_settings(self) -> TranscriptionSettings:
@@ -733,6 +758,36 @@ class SettingsWindow(QWidget):
             return
         self.translation_model.setText(str(selected_model))
         self._emit_settings()
+
+    def _refresh_audio_output_devices(self) -> None:
+        current_device_id = self.audio_output_device.currentData() if hasattr(self, "audio_output_device") else ""
+        previous_building = self._building
+        self._building = True
+        self.audio_output_device.blockSignals(True)
+        self.audio_output_device.clear()
+        self.audio_output_device.addItem("既定の再生デバイス", "")
+        for device in list_output_devices():
+            label = device.name
+            self.audio_output_device.addItem(label, device.device_id)
+        index = 0
+        if current_device_id:
+            for candidate_index in range(self.audio_output_device.count()):
+                if self.audio_output_device.itemData(candidate_index) == current_device_id:
+                    index = candidate_index
+                    break
+        self.audio_output_device.setCurrentIndex(index)
+        self.audio_output_device.blockSignals(False)
+        self._building = previous_building
+        if not previous_building:
+            self._emit_settings()
+
+    def _select_audio_output_device(self, device_id: str) -> None:
+        index = 0
+        for candidate_index in range(self.audio_output_device.count()):
+            if self.audio_output_device.itemData(candidate_index) == device_id:
+                index = candidate_index
+                break
+        self.audio_output_device.setCurrentIndex(index)
 
     def _apply_selected_language_profile(self) -> None:
         if self._building:
