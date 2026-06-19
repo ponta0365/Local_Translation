@@ -22,7 +22,10 @@
   "audio": {
     "sample_rate": 16000,
     "channels": 1,
-    "chunk_seconds": 2.0
+    "chunk_seconds": 2.0,
+    "capture_source_mode": "loopback",
+    "capture_device_id": "",
+    "output_device_id": ""
   },
   "transcription": {
     "engine": "whisper_cpp",

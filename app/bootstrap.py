@@ -47,6 +47,22 @@ def _looks_like_english_only_whisper_model(model_name: str) -> bool:
     return normalized.endswith(".en") or normalized.endswith(".en-q5_1") or normalized.endswith(".en-q5_0")
 
 
+def _normalize_audio_settings(settings) -> bool:
+    audio = settings.audio
+    changed = False
+    mode = (audio.capture_source_mode or "").strip().lower()
+    if mode not in {"loopback", "microphone"}:
+        audio.capture_source_mode = "loopback"
+        changed = True
+    if audio.channels not in {1, 2}:
+        audio.channels = 1
+        changed = True
+    if audio.sample_rate < 8000:
+        audio.sample_rate = 16000
+        changed = True
+    return changed
+
+
 def _find_multilingual_whisper_model_path(root_dir: Path) -> Path | None:
     candidates = [
         root_dir / "models" / "ggml-medium.bin",
@@ -152,6 +168,8 @@ def run() -> int:
 
         settings_manager = SettingsManager(root_dir, resource_dir)
         settings = settings_manager.load()
+        if _normalize_audio_settings(settings):
+            settings_manager.save(settings)
         try:
             setup_manager = SetupManager(root_dir, resource_dir)
         except Exception as exc:
