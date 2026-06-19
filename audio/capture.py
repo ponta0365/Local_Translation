@@ -11,8 +11,18 @@ from logs.logger import get_logger
 
 try:
     import soundcard as sc
+    try:
+        from soundcard import mediafoundation as sc_mediafoundation
+    except Exception:  # pragma: no cover - backend availability depends on platform
+        sc_mediafoundation = None
 except ImportError:  # pragma: no cover - handled at runtime
     sc = None
+    sc_mediafoundation = None
+
+if sc_mediafoundation is not None and hasattr(sc_mediafoundation, "numpy"):
+    # soundcard's Windows backend still uses numpy.fromstring for binary audio buffers.
+    # NumPy 2 removes that binary mode, so redirect the backend to frombuffer.
+    sc_mediafoundation.numpy.fromstring = np.frombuffer
 
 
 @dataclass
