@@ -49,6 +49,7 @@ class SettingsWindow(QWidget):
     stop_requested = Signal()
     retry_translation_requested = Signal()
     open_setup_requested = Signal()
+    open_japanese_setup_requested = Signal()
     export_diagnostics_requested = Signal()
     copy_diagnostics_requested = Signal()
     open_diagnostics_dialog_requested = Signal()
@@ -98,6 +99,7 @@ class SettingsWindow(QWidget):
         self.stop_button = QPushButton("停止")
         self.retry_translation_button = QPushButton("翻訳再試行")
         self.open_setup_button = QPushButton("ダウンロード/セットアップ")
+        self.open_japanese_setup_button = QPushButton("日本語音声向けにまとめて取得")
         self.stop_button.setEnabled(False)
         self.retry_translation_button.setEnabled(True)
 
@@ -106,11 +108,13 @@ class SettingsWindow(QWidget):
         buttons.addWidget(self.stop_button)
         buttons.addWidget(self.retry_translation_button)
         buttons.addWidget(self.open_setup_button)
+        buttons.addWidget(self.open_japanese_setup_button)
 
         self.start_button.clicked.connect(self.start_requested.emit)
         self.stop_button.clicked.connect(self.stop_requested.emit)
         self.retry_translation_button.clicked.connect(self.retry_translation_requested.emit)
         self.open_setup_button.clicked.connect(self.open_setup_requested.emit)
+        self.open_japanese_setup_button.clicked.connect(self.open_japanese_setup_requested.emit)
 
         layout.addWidget(self.runtime_status)
         layout.addWidget(self.translation_runtime_host)
@@ -150,6 +154,7 @@ class SettingsWindow(QWidget):
         self.transcription_enabled = QCheckBox("whisper.cpp を使う")
         self.transcription_enabled.setChecked(True)
         self.language_profile_button = QPushButton("日本語音声 → 英訳")
+        self.language_profile_japanese_button = QPushButton("日本語音声 → 日本語字幕")
         self.language_profile_reverse_button = QPushButton("英語音声 → 和訳")
         self.transcription_model_preset = QComboBox()
         self.transcription_model_preset.addItem("手動指定", "")
@@ -170,6 +175,7 @@ class SettingsWindow(QWidget):
         button_row_layout = QHBoxLayout(button_row_widget)
         button_row_layout.setContentsMargins(0, 0, 0, 0)
         button_row_layout.addWidget(self.language_profile_button)
+        button_row_layout.addWidget(self.language_profile_japanese_button)
         button_row_layout.addWidget(self.language_profile_reverse_button)
         form.addRow("言語プリセット", button_row_widget)
         form.addRow("モデル候補", self.transcription_model_preset)
@@ -183,11 +189,13 @@ class SettingsWindow(QWidget):
 
         self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
         self.language_profile_button.clicked.connect(self._apply_japanese_to_english_profile)
+        self.language_profile_japanese_button.clicked.connect(self._apply_japanese_to_japanese_profile)
         self.language_profile_reverse_button.clicked.connect(self._apply_english_to_japanese_profile)
 
         for control in (
             self.transcription_enabled,
             self.language_profile_button,
+            self.language_profile_japanese_button,
             self.language_profile_reverse_button,
             self.transcription_model,
             self.transcription_language,
@@ -450,6 +458,7 @@ class SettingsWindow(QWidget):
         self.stop_button.setEnabled(is_running)
         self.retry_translation_button.setEnabled(is_running)
         self.open_setup_button.setEnabled(True)
+        self.open_japanese_setup_button.setEnabled(True)
 
     def set_history_entries(self, entries: list[SubtitleEntry]) -> None:
         self.history_view.clear()
@@ -735,6 +744,19 @@ class SettingsWindow(QWidget):
             recommended_model="small",
         )
 
+    def _apply_japanese_to_japanese_profile(self) -> None:
+        if self._building:
+            return
+        self._building = True
+        self.transcription_language.setText("ja")
+        self.translation_target_language.setText("ja")
+        self.translation_enabled.setChecked(False)
+        self.show_english.setChecked(True)
+        self.show_japanese.setChecked(False)
+        self._apply_recommended_model_by_name("small")
+        self._building = False
+        self._emit_settings()
+
     def _apply_english_to_japanese_profile(self) -> None:
         self._apply_language_profile(
             source_language="en",
@@ -748,6 +770,9 @@ class SettingsWindow(QWidget):
         self._building = True
         self.transcription_language.setText(source_language)
         self.translation_target_language.setText(target_language)
+        self.translation_enabled.setChecked(True)
+        self.show_english.setChecked(True)
+        self.show_japanese.setChecked(True)
         self._apply_recommended_model_by_name(recommended_model)
         self._building = False
         self._emit_settings()

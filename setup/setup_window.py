@@ -126,6 +126,10 @@ class SetupDialog(QDialog):
         if self._auto_task:
             QTimer.singleShot(0, self._run_auto_task)
 
+    def start_auto_task(self, auto_task: str) -> None:
+        self._auto_task = auto_task
+        QTimer.singleShot(0, self._run_auto_task)
+
     def _build_status_group(self) -> QGroupBox:
         group = QGroupBox("依存状態")
         self.status_label = QLabel()

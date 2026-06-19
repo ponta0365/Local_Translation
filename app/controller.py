@@ -65,6 +65,7 @@ class AppController(QObject):
         self.settings_window.stop_requested.connect(self.stop_processing)
         self.settings_window.retry_translation_requested.connect(self.retry_translation)
         self.settings_window.open_setup_requested.connect(self.open_setup_dialog)
+        self.settings_window.open_japanese_setup_requested.connect(self.open_japanese_setup_dialog)
         self.settings_window.export_diagnostics_requested.connect(self.export_diagnostics)
         self.settings_window.copy_diagnostics_requested.connect(self.copy_diagnostics)
         self.settings_window.open_diagnostics_dialog_requested.connect(self.open_diagnostics_dialog)
@@ -156,9 +157,22 @@ class AppController(QObject):
         self._diagnostics_dialog.activateWindow()
 
     def open_setup_dialog(self) -> None:
+        self._open_setup_dialog(auto_task=None)
+
+    def open_japanese_setup_dialog(self) -> None:
+        self._open_setup_dialog(auto_task="japanese_voice_setup")
+
+    def _open_setup_dialog(self, auto_task: str | None) -> None:
         if self._setup_dialog is None:
-            self._setup_dialog = SetupDialog(self._setup_manager, self._settings, parent=self.settings_window)
+            self._setup_dialog = SetupDialog(
+                self._setup_manager,
+                self._settings,
+                parent=self.settings_window,
+                auto_task=auto_task,
+            )
             self._setup_dialog.finished.connect(self._clear_setup_dialog)
+        elif auto_task:
+            self._setup_dialog.start_auto_task(auto_task)
         self._setup_dialog.refresh_status()
         self._setup_dialog.show()
         self._setup_dialog.raise_()
