@@ -98,8 +98,6 @@ class SettingsWindow(QWidget):
         self.start_button = QPushButton("開始")
         self.stop_button = QPushButton("停止")
         self.retry_translation_button = QPushButton("翻訳再試行")
-        self.open_setup_button = QPushButton("ダウンロード/セットアップ")
-        self.open_japanese_setup_button = QPushButton("日本語音声向けにまとめて取得")
         self.stop_button.setEnabled(False)
         self.retry_translation_button.setEnabled(True)
 
@@ -107,14 +105,10 @@ class SettingsWindow(QWidget):
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.stop_button)
         buttons.addWidget(self.retry_translation_button)
-        buttons.addWidget(self.open_setup_button)
-        buttons.addWidget(self.open_japanese_setup_button)
 
         self.start_button.clicked.connect(self.start_requested.emit)
         self.stop_button.clicked.connect(self.stop_requested.emit)
         self.retry_translation_button.clicked.connect(self.retry_translation_requested.emit)
-        self.open_setup_button.clicked.connect(self.open_setup_requested.emit)
-        self.open_japanese_setup_button.clicked.connect(self.open_japanese_setup_requested.emit)
 
         layout.addWidget(self.runtime_status)
         layout.addWidget(self.translation_runtime_host)
@@ -153,9 +147,11 @@ class SettingsWindow(QWidget):
 
         self.transcription_enabled = QCheckBox("whisper.cpp を使う")
         self.transcription_enabled.setChecked(True)
-        self.language_profile_button = QPushButton("日本語音声 → 英訳")
-        self.language_profile_japanese_button = QPushButton("日本語音声 → 日本語字幕")
-        self.language_profile_reverse_button = QPushButton("英語音声 → 和訳")
+        self.language_profile_preset = QComboBox()
+        self.language_profile_preset.addItem("手動指定", "")
+        self.language_profile_preset.addItem("日本語音声 → 英訳", "ja_en")
+        self.language_profile_preset.addItem("日本語音声 → 日本語字幕", "ja_ja")
+        self.language_profile_preset.addItem("英語音声 → 和訳", "en_ja")
         self.transcription_model_preset = QComboBox()
         self.transcription_model_preset.addItem("手動指定", "")
         for label, path in self._model_candidates:
@@ -171,13 +167,7 @@ class SettingsWindow(QWidget):
         self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
 
         form.addRow(self.transcription_enabled)
-        button_row_widget = QWidget()
-        button_row_layout = QHBoxLayout(button_row_widget)
-        button_row_layout.setContentsMargins(0, 0, 0, 0)
-        button_row_layout.addWidget(self.language_profile_button)
-        button_row_layout.addWidget(self.language_profile_japanese_button)
-        button_row_layout.addWidget(self.language_profile_reverse_button)
-        form.addRow("言語プリセット", button_row_widget)
+        form.addRow("言語プリセット", self.language_profile_preset)
         form.addRow("モデル候補", self.transcription_model_preset)
         form.addRow("モデル名", self.transcription_model)
         form.addRow("言語", self.transcription_language)
@@ -188,15 +178,11 @@ class SettingsWindow(QWidget):
         group.setLayout(form)
 
         self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
-        self.language_profile_button.clicked.connect(self._apply_japanese_to_english_profile)
-        self.language_profile_japanese_button.clicked.connect(self._apply_japanese_to_japanese_profile)
-        self.language_profile_reverse_button.clicked.connect(self._apply_english_to_japanese_profile)
+        self.language_profile_preset.currentIndexChanged.connect(self._apply_selected_language_profile)
 
         for control in (
             self.transcription_enabled,
-            self.language_profile_button,
-            self.language_profile_japanese_button,
-            self.language_profile_reverse_button,
+            self.language_profile_preset,
             self.transcription_model,
             self.transcription_language,
             self.transcription_executable_path,
@@ -367,20 +353,30 @@ class SettingsWindow(QWidget):
         self.diagnostics_view.setFixedHeight(220)
         self.refresh_diagnostics_button = QPushButton("診断を更新")
         self.open_diagnostics_dialog_button = QPushButton("別ウィンドウで開く")
+        self.open_setup_button = QPushButton("ダウンロード/セットアップ")
+        self.open_japanese_setup_button = QPushButton("日本語音声向けにまとめて取得")
         self.open_log_folder_button = QPushButton("ログフォルダを開く")
         self.export_diagnostics_button = QPushButton("診断をJSON保存")
         self.copy_diagnostics_button = QPushButton("診断をコピー")
         self.refresh_diagnostics_button.clicked.connect(self.refresh_diagnostics)
         self.open_diagnostics_dialog_button.clicked.connect(self.open_diagnostics_dialog_requested.emit)
+        self.open_setup_button.clicked.connect(self.open_setup_requested.emit)
+        self.open_japanese_setup_button.clicked.connect(self.open_japanese_setup_requested.emit)
         self.open_log_folder_button.clicked.connect(self.open_log_folder)
         self.export_diagnostics_button.clicked.connect(self.export_diagnostics_requested.emit)
         self.copy_diagnostics_button.clicked.connect(self.copy_diagnostics_requested.emit)
+        top_buttons = QHBoxLayout()
+        top_buttons.addWidget(self.refresh_diagnostics_button)
+        top_buttons.addWidget(self.open_diagnostics_dialog_button)
+        top_buttons.addWidget(self.open_setup_button)
+        top_buttons.addWidget(self.open_japanese_setup_button)
+        bottom_buttons = QHBoxLayout()
+        bottom_buttons.addWidget(self.open_log_folder_button)
+        bottom_buttons.addWidget(self.export_diagnostics_button)
+        bottom_buttons.addWidget(self.copy_diagnostics_button)
         layout.addWidget(self.diagnostics_view)
-        layout.addWidget(self.refresh_diagnostics_button)
-        layout.addWidget(self.open_diagnostics_dialog_button)
-        layout.addWidget(self.open_log_folder_button)
-        layout.addWidget(self.export_diagnostics_button)
-        layout.addWidget(self.copy_diagnostics_button)
+        layout.addLayout(top_buttons)
+        layout.addLayout(bottom_buttons)
         group.setLayout(layout)
         return group
 
@@ -417,6 +413,7 @@ class SettingsWindow(QWidget):
         self.transcription_model_path.setText(transcription.model_path)
         self.transcription_beam_size.setValue(transcription.beam_size)
         self.transcription_aggressive_filter.setChecked(transcription.aggressive_filter)
+        self._select_language_profile_preset(transcription.language, translation.target_language, translation.enabled)
         self._select_model_preset(transcription.model_path)
         self.translation_enabled.setChecked(translation.enabled)
         self.translation_model.setText(translation.model)
@@ -737,12 +734,23 @@ class SettingsWindow(QWidget):
         self.translation_model.setText(str(selected_model))
         self._emit_settings()
 
-    def _apply_japanese_to_english_profile(self) -> None:
-        self._apply_language_profile(
-            source_language="ja",
-            target_language="en",
-            recommended_model="small",
-        )
+    def _apply_selected_language_profile(self) -> None:
+        if self._building:
+            return
+        preset = self.language_profile_preset.currentData()
+        if not preset:
+            self._emit_settings()
+            return
+        if preset == "ja_en":
+            self._apply_language_profile("ja", "en", "small", translation_enabled=True)
+            return
+        if preset == "ja_ja":
+            self._apply_japanese_to_japanese_profile()
+            return
+        if preset == "en_ja":
+            self._apply_language_profile("en", "ja", "small.en-q5_1", translation_enabled=True)
+            return
+        self._emit_settings()
 
     def _apply_japanese_to_japanese_profile(self) -> None:
         if self._building:
@@ -754,26 +762,32 @@ class SettingsWindow(QWidget):
         self.show_english.setChecked(True)
         self.show_japanese.setChecked(False)
         self._apply_recommended_model_by_name("small")
+        self.language_profile_preset.setCurrentIndex(self._preset_index_for_key("ja_ja"))
         self._building = False
         self._emit_settings()
 
-    def _apply_english_to_japanese_profile(self) -> None:
-        self._apply_language_profile(
-            source_language="en",
-            target_language="ja",
-            recommended_model="small.en-q5_1",
-        )
-
-    def _apply_language_profile(self, source_language: str, target_language: str, recommended_model: str) -> None:
+    def _apply_language_profile(
+        self,
+        source_language: str,
+        target_language: str,
+        recommended_model: str,
+        *,
+        translation_enabled: bool,
+    ) -> None:
         if self._building:
             return
         self._building = True
         self.transcription_language.setText(source_language)
         self.translation_target_language.setText(target_language)
-        self.translation_enabled.setChecked(True)
+        self.translation_enabled.setChecked(translation_enabled)
         self.show_english.setChecked(True)
-        self.show_japanese.setChecked(True)
+        self.show_japanese.setChecked(translation_enabled)
         self._apply_recommended_model_by_name(recommended_model)
+        self.language_profile_preset.setCurrentIndex(
+            self._preset_index_for_key("ja_en" if source_language == "ja" and target_language == "en" else "en_ja")
+            if translation_enabled
+            else self._preset_index_for_key("ja_ja")
+        )
         self._building = False
         self._emit_settings()
 
@@ -824,6 +838,25 @@ class SettingsWindow(QWidget):
                 index = candidate_index
                 break
         self.translation_model_preset.setCurrentIndex(index)
+
+    def _select_language_profile_preset(self, source_language: str, target_language: str, translation_enabled: bool) -> None:
+        key = "manual"
+        if source_language == "ja" and target_language == "en" and translation_enabled:
+            key = "ja_en"
+        elif source_language == "ja" and target_language == "ja" and not translation_enabled:
+            key = "ja_ja"
+        elif source_language == "en" and target_language == "ja" and translation_enabled:
+            key = "en_ja"
+        self.language_profile_preset.setCurrentIndex(self._preset_index_for_key(key))
+
+    def _preset_index_for_key(self, key: str) -> int:
+        index = 0
+        for candidate_index in range(1, self.language_profile_preset.count()):
+            data = self.language_profile_preset.itemData(candidate_index)
+            if data == key:
+                index = candidate_index
+                break
+        return index
 
     def apply_recommended_language_profile(self, source_language: str, target_language: str, model_name: str) -> None:
         if self._building:

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -14,7 +14,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 from app.state import AppSettings
@@ -111,16 +113,26 @@ class SetupDialog(QDialog):
         self.setWindowTitle("初回セットアップ")
         self.resize(640, 760)
 
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.addWidget(QLabel("不足している外部依存をここで取得できます。重いモデルは EXE に同梱せず、初回セットアップで取得します。"))
+        content_layout.addWidget(self._build_status_group())
+        content_layout.addWidget(self._build_diagnostics_group())
+        content_layout.addWidget(self._build_whisper_existing_group())
+        content_layout.addWidget(self._build_whisper_package_group())
+        content_layout.addWidget(self._build_whisper_group())
+        content_layout.addWidget(self._build_ollama_group())
+        content_layout.addWidget(self._build_log_group())
+        content_layout.addLayout(self._build_actions())
+        content_layout.addStretch(1)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("不足している外部依存をここで取得できます。重いモデルは EXE に同梱せず、初回セットアップで取得します。"))
-        layout.addWidget(self._build_status_group())
-        layout.addWidget(self._build_diagnostics_group())
-        layout.addWidget(self._build_whisper_existing_group())
-        layout.addWidget(self._build_whisper_package_group())
-        layout.addWidget(self._build_whisper_group())
-        layout.addWidget(self._build_ollama_group())
-        layout.addWidget(self._build_log_group())
-        layout.addLayout(self._build_actions())
+        layout.addWidget(scroll)
 
         self.refresh_status()
         if self._auto_task:
