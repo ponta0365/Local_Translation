@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
+import sys
 import wave
 
 import numpy as np
@@ -104,7 +105,8 @@ class AudioCaptureWorker(QObject):
             self.status_changed.emit(f"音声取得開始: {source_name}")
             self._logger.info("Audio capture started on source: %s", source_name)
 
-            with recorder(samplerate=target_rate, channels=self._settings.channels) as stream:
+            capture_channels = _capture_channels_for_runtime(self._settings.channels)
+            with recorder(samplerate=target_rate, channels=capture_channels) as stream:
                 chunk_index = 0
                 buffer = np.empty(0, dtype=np.float32)
                 while self._running and not self._stop_event.is_set():
@@ -227,7 +229,8 @@ def probe_audio_input_level(
 
     test_rate = max(8000, int(sample_rate))
     test_frames = max(1, int(test_rate * max(0.2, min(2.0, float(duration_seconds)))))
-    with recorder(samplerate=test_rate, channels=channels) as stream:
+    test_channels = _capture_channels_for_runtime(channels)
+    with recorder(samplerate=test_rate, channels=test_channels) as stream:
         data = stream.record(numframes=test_frames)
     mono = _to_mono(data)
     if mono.size == 0:
@@ -279,7 +282,8 @@ def record_test_audio_file(
         status_callback(f"録音中... {source_name} / {duration_seconds:.1f}秒")
     collected: list[np.ndarray] = []
     captured_frames = 0
-    with recorder(samplerate=sample_rate, channels=channels) as stream:
+    capture_channels = _capture_channels_for_runtime(channels)
+    with recorder(samplerate=sample_rate, channels=capture_channels) as stream:
         while captured_frames < total_frames:
             frames = min(block_frames, total_frames - captured_frames)
             data = stream.record(numframes=frames)
@@ -499,6 +503,13 @@ def _build_test_tone(sample_rate: int, duration_seconds: float) -> np.ndarray:
         tone[: envelope.size] *= envelope
         tone[-envelope.size :] *= envelope[::-1]
     return tone.astype(np.float32, copy=False)
+
+
+def _capture_channels_for_runtime(requested_channels: int) -> int:
+    channels = max(1, int(requested_channels))
+    if sys.platform == "win32" and channels == 1:
+        return 2
+    return channels
 
 
 def _write_wav_file(path: Path, samples: np.ndarray, sample_rate: int) -> None:
