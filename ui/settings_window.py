@@ -145,6 +145,8 @@ class SettingsWindow(QWidget):
 
         self.transcription_enabled = QCheckBox("whisper.cpp を使う")
         self.transcription_enabled.setChecked(True)
+        self.language_profile_button = QPushButton("日本語音声 → 英訳")
+        self.language_profile_reverse_button = QPushButton("英語音声 → 和訳")
         self.transcription_model_preset = QComboBox()
         self.transcription_model_preset.addItem("手動指定", "")
         for label, path in self._model_candidates:
@@ -159,6 +161,12 @@ class SettingsWindow(QWidget):
         self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
 
         form.addRow(self.transcription_enabled)
+        button_row_widget = QWidget()
+        button_row_layout = QHBoxLayout(button_row_widget)
+        button_row_layout.setContentsMargins(0, 0, 0, 0)
+        button_row_layout.addWidget(self.language_profile_button)
+        button_row_layout.addWidget(self.language_profile_reverse_button)
+        form.addRow("言語プリセット", button_row_widget)
         form.addRow("モデル候補", self.transcription_model_preset)
         form.addRow("モデル名", self.transcription_model)
         form.addRow("言語", self.transcription_language)
@@ -169,9 +177,13 @@ class SettingsWindow(QWidget):
         group.setLayout(form)
 
         self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
+        self.language_profile_button.clicked.connect(self._apply_japanese_to_english_profile)
+        self.language_profile_reverse_button.clicked.connect(self._apply_english_to_japanese_profile)
 
         for control in (
             self.transcription_enabled,
+            self.language_profile_button,
+            self.language_profile_reverse_button,
             self.transcription_model,
             self.transcription_language,
             self.transcription_executable_path,
@@ -226,8 +238,8 @@ class SettingsWindow(QWidget):
         form = QFormLayout()
 
         self.show_overlay = QCheckBox("表示する")
-        self.show_english = QCheckBox("1行目を表示")
-        self.show_japanese = QCheckBox("2行目を表示")
+        self.show_english = QCheckBox("原文を表示")
+        self.show_japanese = QCheckBox("翻訳を表示")
         self.click_through = QCheckBox("クリック透過")
         self.always_on_top = QCheckBox("常に最前面")
 
@@ -266,18 +278,18 @@ class SettingsWindow(QWidget):
         form.addRow(self.show_japanese)
         form.addRow(self.click_through)
         form.addRow(self.always_on_top)
-        form.addRow("1行目フォントサイズ", self.font_size_english)
-        form.addRow("2行目フォントサイズ", self.font_size_japanese)
+        form.addRow("原文フォントサイズ", self.font_size_english)
+        form.addRow("翻訳フォントサイズ", self.font_size_japanese)
         form.addRow("横幅", self.overlay_width)
         form.addRow("最大行数", self.max_lines)
         form.addRow("行間", self.line_spacing)
         form.addRow("背景透明度", self.background_opacity)
         form.addRow("位置 X", self.position_x)
         form.addRow("位置 Y", self.position_y)
-        form.addRow("1行目フォント", self.font_family_english)
-        form.addRow("2行目フォント", self.font_family_japanese)
-        form.addRow("1行目文字色", self.text_color_english)
-        form.addRow("2行目文字色", self.text_color_japanese)
+        form.addRow("原文フォント", self.font_family_english)
+        form.addRow("翻訳フォント", self.font_family_japanese)
+        form.addRow("原文文字色", self.text_color_english)
+        form.addRow("翻訳文字色", self.text_color_japanese)
         form.addRow("背景色", self.background_color)
         group.setLayout(form)
 
@@ -710,11 +722,41 @@ class SettingsWindow(QWidget):
         self.translation_model.setText(str(selected_model))
         self._emit_settings()
 
+    def _apply_japanese_to_english_profile(self) -> None:
+        self._apply_language_profile(
+            source_language="ja",
+            target_language="en",
+            recommended_model="small",
+        )
+
+    def _apply_english_to_japanese_profile(self) -> None:
+        self._apply_language_profile(
+            source_language="en",
+            target_language="ja",
+            recommended_model="small.en-q5_1",
+        )
+
+    def _apply_language_profile(self, source_language: str, target_language: str, recommended_model: str) -> None:
+        if self._building:
+            return
+        self._building = True
+        self.transcription_language.setText(source_language)
+        self.translation_target_language.setText(target_language)
+        self._apply_recommended_model_by_name(recommended_model)
+        self._building = False
+        self._emit_settings()
+
     @staticmethod
     def _format_translation_runtime_host(host: str | None) -> str:
         if not host:
             return "翻訳先: 無効"
         return f"翻訳先: {host}"
+
+    def _apply_recommended_model_by_name(self, model_name: str) -> None:
+        self.transcription_model.setText(model_name)
+        preferred_path = self._root_dir / "models" / f"ggml-{model_name}.bin"
+        self.transcription_model_path.setText(str(preferred_path) if preferred_path.exists() else "")
+        self._select_model_preset(str(preferred_path) if preferred_path.exists() else "")
 
     def _select_model_preset(self, model_path: str) -> None:
         normalized = str(Path(model_path)) if model_path else ""
@@ -734,6 +776,16 @@ class SettingsWindow(QWidget):
                 index = candidate_index
                 break
         self.translation_model_preset.setCurrentIndex(index)
+
+    def apply_recommended_language_profile(self, source_language: str, target_language: str, model_name: str) -> None:
+        if self._building:
+            return
+        self._building = True
+        self.transcription_language.setText(source_language)
+        self.translation_target_language.setText(target_language)
+        self._apply_recommended_model_by_name(model_name)
+        self._building = False
+        self._emit_settings()
 
     def _discover_model_candidates(self) -> list[tuple[str, str]]:
         models_dir = self._root_dir / "models"

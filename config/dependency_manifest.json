@@ -10,20 +10,20 @@
   ],
   "whisper_models": [
     {
-      "id": "small.en-q5_1",
-      "label": "small.en-q5_1 (Recommended)",
-      "file_name": "ggml-small.en-q5_1.bin",
-      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin"
-    },
-    {
       "id": "small",
-      "label": "small (Multilingual)",
+      "label": "small (Recommended, Multilingual)",
       "file_name": "ggml-small.bin",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
     },
     {
+      "id": "small.en-q5_1",
+      "label": "small.en-q5_1 (English only)",
+      "file_name": "ggml-small.en-q5_1.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin"
+    },
+    {
       "id": "medium.en-q5_0",
-      "label": "medium.en-q5_0",
+      "label": "medium.en-q5_0 (English only)",
       "file_name": "ggml-medium.en-q5_0.bin",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en-q5_0.bin"
     },
@@ -35,7 +35,7 @@
     },
     {
       "id": "base.en",
-      "label": "base.en",
+      "label": "base.en (English only)",
       "file_name": "ggml-base.en.bin",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
     },

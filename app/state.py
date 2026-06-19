@@ -5,9 +5,10 @@ from dataclasses import asdict, dataclass, field
 
 DEFAULT_AUDIO_CHUNK_SECONDS = 2.0
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
-DEFAULT_TRANSCRIPTION_MODEL = "small.en-q5_1"
+DEFAULT_TRANSCRIPTION_LANGUAGE = "ja"
+DEFAULT_TRANSCRIPTION_MODEL = "small"
 DEFAULT_TRANSLATION_MODEL = "translategemma:4b"
-DEFAULT_TRANSLATION_TARGET_LANGUAGE = "ja"
+DEFAULT_TRANSLATION_TARGET_LANGUAGE = "en"
 
 
 @dataclass
@@ -43,7 +44,7 @@ class AudioSettings:
 class TranscriptionSettings:
     engine: str = "whisper_cpp"
     model: str = DEFAULT_TRANSCRIPTION_MODEL
-    language: str = "en"
+    language: str = DEFAULT_TRANSCRIPTION_LANGUAGE
     executable_path: str = ""
     model_path: str = ""
     enabled: bool = True

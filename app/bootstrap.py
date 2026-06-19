@@ -36,6 +36,55 @@ def _translation_only_missing_dependencies(missing_dependencies) -> bool:
     )
 
 
+def _looks_like_english_only_whisper_model(model_name: str) -> bool:
+    normalized = model_name.strip().lower()
+    if not normalized:
+        return False
+    return normalized.endswith(".en") or normalized.endswith(".en-q5_1") or normalized.endswith(".en-q5_0")
+
+
+def _find_multilingual_whisper_model_path(root_dir: Path) -> Path | None:
+    candidates = [
+        root_dir / "models" / "ggml-small.bin",
+        root_dir / "whisper.cpp" / "models" / "ggml-small.bin",
+        Path("D:/AI/whisper.cpp/models/ggml-small.bin"),
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> bool:
+    transcription = settings.transcription
+    translation = settings.translation
+
+    source_language = transcription.language.strip().lower()
+    target_language = translation.target_language.strip().lower()
+    model_name = transcription.model.strip()
+    multilingual_model_path = _find_multilingual_whisper_model_path(root_dir)
+
+    needs_profile = (
+        source_language != "ja"
+        or target_language != "en"
+        or _looks_like_english_only_whisper_model(model_name)
+    )
+    if not needs_profile:
+        return False
+
+    if multilingual_model_path is None:
+        logger.warning(
+            "Japanese source profile was not applied automatically because ggml-small.bin was not found."
+        )
+        return False
+
+    transcription.language = "ja"
+    translation.target_language = "en"
+    transcription.model = "small"
+    transcription.model_path = str(multilingual_model_path)
+    return True
+
+
 def run() -> int:
     root_dir, resource_dir = _resolve_runtime_root()
     configure_logging(root_dir / "logs" / "app.log")
@@ -53,6 +102,9 @@ def run() -> int:
 
         settings_manager = SettingsManager(root_dir, resource_dir)
         settings = settings_manager.load()
+        if _auto_apply_japanese_source_profile(settings, root_dir, logger):
+            settings_manager.save(settings)
+            logger.info("Japanese source profile applied automatically at startup.")
         setup_manager = SetupManager(root_dir, resource_dir)
 
         missing_dependencies = setup_manager.get_missing_dependencies(settings)

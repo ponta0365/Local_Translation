@@ -72,6 +72,7 @@ py -3.12 -m pip install -e .
 - Whisper モデルはアプリ配下の `models/` に保存されます
 - Ollama の接続先は、`11434` が競合した場合でも起動時に自動で空きポートへ切り替わります
 - 切り替わった実行時ホストは設定画面に表示されます
+- 言語プリセットから `日本語音声 → 英訳` と `英語音声 → 和訳` を切り替えられます
 
 ## Dependency Manifest
 
@@ -96,13 +97,13 @@ py -3.12 -m pip install -e .
 
 ## Recommended Runtime Settings
 
-- Whisper モデル: `small.en-q5_1` は英語向け、`small` は日本語向けの多言語モデル
+- Whisper モデル: `small` は日本語向けの多言語モデル、`small.en-q5_1` は英語専用
 - 文字起こし言語: `ja` にすると日本語字幕向け
 - 翻訳モデル: `translategemma:4b`
 - 翻訳先言語: `ja` で日本語、`en` で英訳
 - チャンク秒数: `2.0`
 
-日本語の音声を「日本語字幕 + 英訳字幕」で出したい場合は、文字起こし言語を `ja`、Whisper モデルを `small` か `medium`、翻訳先言語を `en` に設定してください。
+日本語の音声を「日本語字幕 + 英訳字幕」で出したい場合は、言語プリセットの `日本語音声 → 英訳` を押すか、文字起こし言語を `ja`、Whisper モデルを `small` か `medium`、翻訳先言語を `en` に設定してください。
 
 ## Future Work
 

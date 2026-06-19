@@ -26,8 +26,8 @@
   },
   "transcription": {
     "engine": "whisper_cpp",
-    "model": "small.en-q5_1",
-    "language": "en",
+    "model": "small",
+    "language": "ja",
     "executable_path": "",
     "model_path": "",
     "enabled": true,
@@ -40,7 +40,7 @@
     "temperature": 0.2,
     "enabled": true,
     "host": "http://127.0.0.1:11434",
-    "target_language": "ja"
+    "target_language": "en"
   },
   "logging": {
     "enabled": true,
