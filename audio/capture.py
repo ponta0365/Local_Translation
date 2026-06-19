@@ -42,6 +42,8 @@ class AudioDeviceOption:
 
 class AudioCaptureWorker(QObject):
     chunk_ready = Signal(object)
+    source_ready = Signal(str)
+    level_ready = Signal(float)
     status_changed = Signal(str)
     error_occurred = Signal(str)
     finished = Signal()
@@ -76,6 +78,7 @@ class AudioCaptureWorker(QObject):
             target_rate = int(self._settings.sample_rate)
             block_frames = max(256, int(target_rate * 0.1))
             target_chunk_frames = max(block_frames, int(target_rate * self._settings.chunk_seconds))
+            self.source_ready.emit(source_name)
             self.status_changed.emit(f"音声取得開始: {source_name}")
             self._logger.info("Audio capture started on source: %s", source_name)
 
@@ -89,6 +92,8 @@ class AudioCaptureWorker(QObject):
                     mono = _to_mono(data)
                     if mono.size == 0:
                         continue
+                    block_rms = float(np.sqrt(np.mean(np.square(mono)))) if mono.size else 0.0
+                    self.level_ready.emit(block_rms)
                     buffer = np.concatenate((buffer, mono))
                     while buffer.size >= target_chunk_frames and self._running and not self._stop_event.is_set():
                         chunk_samples = buffer[:target_chunk_frames].copy()

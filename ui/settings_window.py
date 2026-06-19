@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import json
 import platform
@@ -129,6 +130,7 @@ class SettingsWindow(QWidget):
         self.audio_capture_mode.addItem("マイク", "microphone")
         self.audio_capture_device = QComboBox()
         self.audio_capture_device_refresh_button = QPushButton("一覧更新")
+        self.audio_capture_source_label = QLabel("取得元: 未設定")
         self.audio_input_level = QProgressBar()
         self.audio_input_level.setRange(0, 100)
         self.audio_input_level.setTextVisible(False)
@@ -171,6 +173,7 @@ class SettingsWindow(QWidget):
         form.addRow("チャンネル数", self.channels)
         form.addRow("チャンク秒数", self.chunk_seconds)
         form.addRow("音声取得元", capture_row_widget)
+        form.addRow("現在の取得元", self.audio_capture_source_label)
         form.addRow("テスト再生先", output_row_widget)
         group.setLayout(form)
 
@@ -512,10 +515,19 @@ class SettingsWindow(QWidget):
         self.runtime_status.setText(text)
 
     def set_audio_level(self, rms_level: float) -> None:
-        normalized = max(0.0, min(1.0, float(rms_level) * 12.0))
+        rms = max(0.0, float(rms_level))
+        if rms <= 0.0:
+            normalized = 0.0
+        else:
+            db = 20.0 * math.log10(max(rms, 1.0e-8))
+            normalized = max(0.0, min(1.0, (db + 70.0) / 60.0))
         percent = int(normalized * 100)
         self.audio_input_level.setValue(percent)
         self.audio_input_level_label.setText(f"入力レベル: {percent}%")
+
+    def set_audio_source(self, source_name: str) -> None:
+        source = source_name.strip() if source_name else ""
+        self.audio_capture_source_label.setText(f"取得元: {source or '未設定'}")
 
     def set_translation_runtime_host(self, host: str | None) -> None:
         self.translation_runtime_host.setText(self._format_translation_runtime_host(host))
@@ -848,6 +860,8 @@ class SettingsWindow(QWidget):
         self.transcription_enabled.setChecked(True)
         self.transcription_language.setText("ja")
         self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
+        self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
+        self._select_audio_capture_device("")
         self._select_language_profile_preset(
             "ja",
             "en" if preset_key == "ja_translate" else "ja",
@@ -855,7 +869,6 @@ class SettingsWindow(QWidget):
         )
 
         if preset_key == "ja_diag_light":
-            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
             self.chunk_seconds.setValue(4.0)
             self.transcription_beam_size.setValue(1)
             self.transcription_aggressive_filter.setChecked(True)
@@ -864,7 +877,6 @@ class SettingsWindow(QWidget):
             self.show_english.setChecked(True)
             self.show_japanese.setChecked(False)
         elif preset_key == "ja_subtitle":
-            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
             self.chunk_seconds.setValue(3.0)
             self.transcription_beam_size.setValue(3)
             self.transcription_aggressive_filter.setChecked(False)
@@ -873,7 +885,6 @@ class SettingsWindow(QWidget):
             self.show_english.setChecked(True)
             self.show_japanese.setChecked(False)
         elif preset_key == "ja_translate":
-            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
             self.chunk_seconds.setValue(3.0)
             self.transcription_beam_size.setValue(3)
             self.transcription_aggressive_filter.setChecked(False)
@@ -882,7 +893,6 @@ class SettingsWindow(QWidget):
             self.show_english.setChecked(True)
             self.show_japanese.setChecked(True)
         elif preset_key == "ja_high":
-            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
             self.chunk_seconds.setValue(4.0)
             self.transcription_beam_size.setValue(5)
             self.transcription_aggressive_filter.setChecked(False)
