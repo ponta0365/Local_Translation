@@ -61,8 +61,8 @@ class SubtitleWidget(QWidget):
         japanese_metrics = QFontMetrics(japanese_font)
         max_height_english = int(english_metrics.lineSpacing() * settings.max_lines * settings.line_spacing)
         max_height_japanese = int(japanese_metrics.lineSpacing() * settings.max_lines * settings.line_spacing)
-        self.english_label.setMaximumHeight(max_height_english)
-        self.japanese_label.setMaximumHeight(max_height_japanese)
+        self.source_label.setMaximumHeight(max_height_english)
+        self.translated_label.setMaximumHeight(max_height_japanese)
 
 
 def _hex_to_rgba(color: str, opacity: float) -> str:
