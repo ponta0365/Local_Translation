@@ -396,13 +396,16 @@ class AppController(QObject):
         self._translation_thread.start()
 
     def _start_audio_test_worker(self, kind: str) -> None:
+        # 録音確認用のWAVは文字起こし用より高いサンプリングレートで残す。
+        # 人間が内容を確認しやすくするためで、実運用のWhisper設定は変更しない。
+        test_sample_rate = max(self._settings.audio.sample_rate, 48000) if kind == "record" else self._settings.audio.sample_rate
         self._audio_test_thread = QThread(self)
         self._audio_test_worker = AudioTestWorker(
             kind=kind,
             capture_mode=self._settings.audio.capture_source_mode,
             capture_device_id=self._settings.audio.capture_device_id,
             output_device_id=self._settings.audio.output_device_id,
-            sample_rate=self._settings.audio.sample_rate,
+            sample_rate=test_sample_rate,
             channels=self._settings.audio.channels,
             duration_seconds=5.0 if kind == "record" else 0.0,
             wav_path=self._audio_test_path,
