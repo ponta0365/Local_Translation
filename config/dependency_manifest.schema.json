@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dependency_manifest.schema.json",
+  "title": "Dependency Manifest",
+  "type": "object",
+  "required": ["whisper_packages", "whisper_models", "ollama_models"],
+  "additionalProperties": false,
+  "properties": {
+    "whisper_packages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "archive_name", "url", "executable_name"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "archive_name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "format": "uri" },
+          "executable_name": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "whisper_models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "file_name", "url"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 },
+          "file_name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "format": "uri" }
+        }
+      }
+    },
+    "ollama_models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

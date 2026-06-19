@@ -13,6 +13,8 @@ from socket import socket, AF_INET, SOCK_STREAM
 from urllib.parse import urlparse
 
 import requests
+from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema.exceptions import ValidationError
 
 from app.state import AppSettings
 
@@ -401,4 +403,18 @@ class SetupManager:
     def _load_manifest(self) -> dict:
         if not self.manifest_path.exists():
             return {"whisper_packages": [], "whisper_models": [], "ollama_models": []}
-        return json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        schema_path = self.resource_dir / "config" / "dependency_manifest.schema.json"
+        if schema_path.exists():
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+            validator = Draft202012Validator(schema, format_checker=FormatChecker())
+            errors = sorted(validator.iter_errors(manifest), key=lambda error: list(error.path))
+            if errors:
+                message = "; ".join(_format_schema_error(error) for error in errors[:5])
+                raise ValueError(f"dependency_manifest.json の検証に失敗しました: {message}")
+        return manifest
+
+
+def _format_schema_error(error: ValidationError) -> str:
+    path = ".".join(str(part) for part in error.absolute_path) or "<root>"
+    return f"{path}: {error.message}"

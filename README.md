@@ -77,6 +77,7 @@ py -3.12 -m pip install -e .
 ## Dependency Manifest
 
 外部取得対象は [config/dependency_manifest.json](D:\AI\Local_Translation\config\dependency_manifest.json) で定義しています。
+- 形式は [config/dependency_manifest.schema.json](D:\AI\Local_Translation\config\dependency_manifest.schema.json) で検証します。
 - リンク切れ対策として、[config/dependency_manifest_ai_prompt.json](D:\AI\Local_Translation\config\dependency_manifest_ai_prompt.json) を AI に渡して最新のダウンロード先へ更新した manifest を再生成できます。
 - 再生成した `dependency_manifest.json` は、そのまま差し替える前に内容を確認してください。
 

@@ -2,6 +2,7 @@
   "task": "refresh_dependency_manifest_urls",
   "target_file": "config/dependency_manifest.json",
   "source_file": "config/dependency_manifest.json",
+  "schema_file": "config/dependency_manifest.schema.json",
   "instructions": [
     "Read the current dependency_manifest.json.",
     "Update only download destinations when upstream URLs have changed or are no longer valid.",
