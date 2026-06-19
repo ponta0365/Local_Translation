@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
 from app.state import (
     AppSettings,
     AudioSettings,
+    DEFAULT_OLLAMA_HOST,
+    DEFAULT_TRANSCRIPTION_MODEL,
     LoggingSettings,
     OverlaySettings,
     SubtitleEntry,
@@ -417,10 +419,7 @@ class SettingsWindow(QWidget):
         self.runtime_status.setText(text)
 
     def set_translation_runtime_host(self, host: str | None) -> None:
-        if not host:
-            self.translation_runtime_host.setText("翻訳先: 無効")
-            return
-        self.translation_runtime_host.setText(f"翻訳先: {host}")
+        self.translation_runtime_host.setText(self._format_translation_runtime_host(host))
 
     def show_running_state(self, is_running: bool) -> None:
         self.start_button.setEnabled(not is_running)
@@ -621,7 +620,7 @@ class SettingsWindow(QWidget):
     def _collect_transcription_settings(self) -> TranscriptionSettings:
         return TranscriptionSettings(
             engine="whisper_cpp",
-            model=self.transcription_model.text().strip() or "small",
+            model=self.transcription_model.text().strip() or DEFAULT_TRANSCRIPTION_MODEL,
             language=self.transcription_language.text().strip() or "en",
             executable_path=self.transcription_executable_path.text().strip(),
             model_path=self.transcription_model_path.text().strip(),
@@ -636,7 +635,7 @@ class SettingsWindow(QWidget):
             model=self.translation_model.text().strip(),
             temperature=self.translation_temperature.value(),
             enabled=self.translation_enabled.isChecked(),
-            host=self.translation_host.text().strip() or "http://127.0.0.1:11434",
+            host=self.translation_host.text().strip() or DEFAULT_OLLAMA_HOST,
         )
 
     def _collect_logging_settings(self) -> LoggingSettings:
@@ -690,6 +689,12 @@ class SettingsWindow(QWidget):
             return
         self.translation_model.setText(str(selected_model))
         self._emit_settings()
+
+    @staticmethod
+    def _format_translation_runtime_host(host: str | None) -> str:
+        if not host:
+            return "翻訳先: 無効"
+        return f"翻訳先: {host}"
 
     def _select_model_preset(self, model_path: str) -> None:
         normalized = str(Path(model_path)) if model_path else ""

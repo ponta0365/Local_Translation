@@ -3,6 +3,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 
+DEFAULT_AUDIO_CHUNK_SECONDS = 2.0
+DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
+DEFAULT_TRANSCRIPTION_MODEL = "small.en-q5_1"
+DEFAULT_TRANSLATION_MODEL = "translategemma:4b"
+
+
 @dataclass
 class OverlaySettings:
     show_overlay: bool = True
@@ -29,13 +35,13 @@ class OverlaySettings:
 class AudioSettings:
     sample_rate: int = 16000
     channels: int = 1
-    chunk_seconds: float = 2.5
+    chunk_seconds: float = DEFAULT_AUDIO_CHUNK_SECONDS
 
 
 @dataclass
 class TranscriptionSettings:
     engine: str = "whisper_cpp"
-    model: str = "small"
+    model: str = DEFAULT_TRANSCRIPTION_MODEL
     language: str = "en"
     executable_path: str = ""
     model_path: str = ""
@@ -47,10 +53,10 @@ class TranscriptionSettings:
 @dataclass
 class TranslationSettings:
     engine: str = "ollama"
-    model: str = ""
+    model: str = DEFAULT_TRANSLATION_MODEL
     temperature: float = 0.2
     enabled: bool = True
-    host: str = "http://127.0.0.1:11434"
+    host: str = DEFAULT_OLLAMA_HOST
 
 
 @dataclass
