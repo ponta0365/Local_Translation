@@ -62,6 +62,37 @@ def _find_multilingual_whisper_model_path(root_dir: Path) -> Path | None:
     return None
 
 
+def _ensure_japanese_multilingual_model(settings, setup_manager, root_dir: Path, logger) -> bool:
+    transcription = settings.transcription
+    if transcription.language.strip().lower() != "ja":
+        return False
+
+    current_path = Path(transcription.model_path).expanduser() if transcription.model_path else None
+    if current_path is not None and current_path.exists() and current_path.name == "ggml-medium.bin":
+        if transcription.beam_size < 5:
+            transcription.beam_size = 5
+        return False
+
+    medium_path = _find_multilingual_whisper_model_path(root_dir)
+    if medium_path is None:
+        try:
+            medium_model = next(
+                item for item in setup_manager.get_whisper_model_options() if item.get("id") == "medium"
+            )
+        except StopIteration:
+            logger.warning("Japanese model upgrade was skipped because ggml-medium.bin is not described in the manifest.")
+            return False
+        logger.info("Downloading multilingual Japanese model: medium")
+        medium_path = setup_manager.download_whisper_model(medium_model, logger.info)
+
+    transcription.model = "medium"
+    transcription.model_path = str(medium_path)
+    if transcription.beam_size < 5:
+        transcription.beam_size = 5
+    logger.info("Japanese transcription model upgraded to %s with beam_size=%s.", medium_path, transcription.beam_size)
+    return True
+
+
 def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> bool:
     transcription = settings.transcription
     translation = settings.translation
@@ -89,6 +120,8 @@ def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> boo
     translation.target_language = "en"
     transcription.model = multilingual_model_path.stem.removeprefix("ggml-")
     transcription.model_path = str(multilingual_model_path)
+    if transcription.beam_size < 5:
+        transcription.beam_size = 5
     return True
 
 
@@ -118,9 +151,6 @@ def run() -> int:
 
         settings_manager = SettingsManager(root_dir, resource_dir)
         settings = settings_manager.load()
-        if _auto_apply_japanese_source_profile(settings, root_dir, logger):
-            settings_manager.save(settings)
-            logger.info("Japanese source profile applied automatically at startup.")
         try:
             setup_manager = SetupManager(root_dir, resource_dir)
         except Exception as exc:
@@ -141,6 +171,15 @@ def run() -> int:
             if dialog.clickedButton() == open_prompt_button:
                 _open_file_in_default_app(prompt_path)
             return 1
+
+        settings_changed = False
+        if _auto_apply_japanese_source_profile(settings, root_dir, logger):
+            settings_changed = True
+            logger.info("Japanese source profile applied automatically at startup.")
+        if _ensure_japanese_multilingual_model(settings, setup_manager, root_dir, logger):
+            settings_changed = True
+        if settings_changed:
+            settings_manager.save(settings)
 
         missing_dependencies = setup_manager.get_missing_dependencies(settings)
         if missing_dependencies and _translation_only_missing_dependencies(missing_dependencies):
