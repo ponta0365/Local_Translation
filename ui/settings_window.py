@@ -464,6 +464,7 @@ class SettingsWindow(QWidget):
         self.chunk_seconds.setValue(audio.chunk_seconds)
         self._select_audio_capture_mode(audio.capture_source_mode)
         self._select_audio_capture_device(audio.capture_device_id)
+        self._sync_audio_capture_source_label()
         self.transcription_enabled.setChecked(transcription.enabled)
         self.transcription_model.setText(transcription.model)
         self.transcription_language.setText(transcription.language)
@@ -528,6 +529,13 @@ class SettingsWindow(QWidget):
     def set_audio_source(self, source_name: str) -> None:
         source = source_name.strip() if source_name else ""
         self.audio_capture_source_label.setText(f"取得元: {source or '未設定'}")
+
+    def _sync_audio_capture_source_label(self) -> None:
+        label = self.audio_capture_mode.currentText().strip()
+        device_label = self.audio_capture_device.currentText().strip()
+        if device_label and device_label != "既定の取得元":
+            label = f"{label} / {device_label}"
+        self.audio_capture_source_label.setText(f"取得元: {label or '未設定'}")
 
     def set_translation_runtime_host(self, host: str | None) -> None:
         self.translation_runtime_host.setText(self._format_translation_runtime_host(host))
@@ -983,6 +991,7 @@ class SettingsWindow(QWidget):
                 index = candidate_index
                 break
         self.audio_capture_mode.setCurrentIndex(index)
+        self._sync_audio_capture_source_label()
 
     def _select_audio_capture_device(self, device_id: str) -> None:
         index = 0
@@ -991,6 +1000,7 @@ class SettingsWindow(QWidget):
                 index = candidate_index
                 break
         self.audio_capture_device.setCurrentIndex(index)
+        self._sync_audio_capture_source_label()
 
     def _select_audio_output_device(self, device_id: str) -> None:
         index = 0

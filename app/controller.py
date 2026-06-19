@@ -438,7 +438,7 @@ class AppController(QObject):
     def _handle_audio_error(self, message: str) -> None:
         self._logger.error("Audio capture error: %s", message)
         self.settings_window.set_audio_level(0.0)
-        self.settings_window.set_audio_source("未設定")
+        self.settings_window.set_audio_source(f"エラー: {message}")
         self.settings_window.set_runtime_status(f"音声エラー: {message}")
 
     def _handle_transcription_error(self, message: str) -> None:
@@ -465,7 +465,6 @@ class AppController(QObject):
     def _handle_audio_finished(self) -> None:
         self._logger.info("Audio capture finished.")
         self.settings_window.set_audio_level(0.0)
-        self.settings_window.set_audio_source("未設定")
 
     def _handle_transcription_finished(self) -> None:
         self._logger.info("Transcription finished.")
