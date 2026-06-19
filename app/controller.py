@@ -13,6 +13,7 @@ from logs.history_writer import SubtitleHistoryWriter
 from logs.logger import get_logger
 from overlay.overlay_window import OverlayWindow
 from ui.diagnostics_dialog import DiagnosticsDialog
+from setup.setup_window import SetupDialog
 from transcription.transcribe_worker import TranscriptionWorker
 from transcription.whisper_runner import TranscriptionResult
 from translation.ollama_client import TranslationResult
@@ -55,6 +56,7 @@ class AppController(QObject):
         self.overlay_window = OverlayWindow()
         self.settings_window = SettingsWindow(root_dir)
         self._diagnostics_dialog: DiagnosticsDialog | None = None
+        self._setup_dialog: SetupDialog | None = None
 
         self.settings_window.settings_changed.connect(self.apply_settings)
         self.settings_window.test_requested.connect(self.show_test_subtitle)
@@ -62,6 +64,7 @@ class AppController(QObject):
         self.settings_window.start_requested.connect(self.start_processing)
         self.settings_window.stop_requested.connect(self.stop_processing)
         self.settings_window.retry_translation_requested.connect(self.retry_translation)
+        self.settings_window.open_setup_requested.connect(self.open_setup_dialog)
         self.settings_window.export_diagnostics_requested.connect(self.export_diagnostics)
         self.settings_window.copy_diagnostics_requested.connect(self.copy_diagnostics)
         self.settings_window.open_diagnostics_dialog_requested.connect(self.open_diagnostics_dialog)
@@ -152,8 +155,20 @@ class AppController(QObject):
         self._diagnostics_dialog.raise_()
         self._diagnostics_dialog.activateWindow()
 
+    def open_setup_dialog(self) -> None:
+        if self._setup_dialog is None:
+            self._setup_dialog = SetupDialog(self._setup_manager, self._settings, parent=self.settings_window)
+            self._setup_dialog.finished.connect(self._clear_setup_dialog)
+        self._setup_dialog.refresh_status()
+        self._setup_dialog.show()
+        self._setup_dialog.raise_()
+        self._setup_dialog.activateWindow()
+
     def _clear_diagnostics_dialog(self) -> None:
         self._diagnostics_dialog = None
+
+    def _clear_setup_dialog(self) -> None:
+        self._setup_dialog = None
 
     def start_processing(self) -> None:
         if self._is_running:

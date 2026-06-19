@@ -48,6 +48,7 @@ class SettingsWindow(QWidget):
     start_requested = Signal()
     stop_requested = Signal()
     retry_translation_requested = Signal()
+    open_setup_requested = Signal()
     export_diagnostics_requested = Signal()
     copy_diagnostics_requested = Signal()
     open_diagnostics_dialog_requested = Signal()
@@ -96,6 +97,7 @@ class SettingsWindow(QWidget):
         self.start_button = QPushButton("開始")
         self.stop_button = QPushButton("停止")
         self.retry_translation_button = QPushButton("翻訳再試行")
+        self.open_setup_button = QPushButton("ダウンロード/セットアップ")
         self.stop_button.setEnabled(False)
         self.retry_translation_button.setEnabled(True)
 
@@ -103,10 +105,12 @@ class SettingsWindow(QWidget):
         buttons.addWidget(self.start_button)
         buttons.addWidget(self.stop_button)
         buttons.addWidget(self.retry_translation_button)
+        buttons.addWidget(self.open_setup_button)
 
         self.start_button.clicked.connect(self.start_requested.emit)
         self.stop_button.clicked.connect(self.stop_requested.emit)
         self.retry_translation_button.clicked.connect(self.retry_translation_requested.emit)
+        self.open_setup_button.clicked.connect(self.open_setup_requested.emit)
 
         layout.addWidget(self.runtime_status)
         layout.addWidget(self.translation_runtime_host)
@@ -445,6 +449,7 @@ class SettingsWindow(QWidget):
         self.start_button.setEnabled(not is_running)
         self.stop_button.setEnabled(is_running)
         self.retry_translation_button.setEnabled(is_running)
+        self.open_setup_button.setEnabled(True)
 
     def set_history_entries(self, entries: list[SubtitleEntry]) -> None:
         self.history_view.clear()
