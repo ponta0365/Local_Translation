@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-translation-overlay"
+version = "0.2.0"
+description = "Local Windows subtitle overlay with transcription and translation"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "PySide6>=6.8,<7",
+  "numpy>=1.26,<2",
+  "soundcard>=0.4.3,<1",
+  "requests>=2.32,<3",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pyinstaller>=6.10,<7",
+]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = [
+  "app*",
+  "audio*",
+  "logs*",
+  "overlay*",
+  "settings*",
+  "setup*",
+  "transcription*",
+  "translation*",
+  "ui*",
+]

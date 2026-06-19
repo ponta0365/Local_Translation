@@ -10,28 +10,33 @@ Windows 11 向けのローカル字幕オーバーレイアプリです。現在
 - Windows 11
 - Ollama
 - ネットワーク接続（初回セットアップ時の依存取得用）
+- 依存の正本は `pyproject.toml`
 
 ## Install
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-py -3.12 -m pip install -r requirements.txt
+py -3.12 -m pip install -e .
 ```
 
 ## Run
 
 ```powershell
-python main.py
+.\scripts\Start-LocalTranslationOverlay.ps1
 ```
+
+または、実行ポリシーを気にしたくない場合は `Start-LocalTranslationOverlay.cmd` を使えます。
 
 ## EXE Build
 
 配布用 EXE は [LocalTranslationOverlay.exe](D:\AI\Local_Translation\dist\LocalTranslationOverlay\LocalTranslationOverlay.exe) に出力されます。
 
 ```powershell
-& 'C:\Users\keymi\AppData\Local\Programs\Python\Python312\python.exe' -m PyInstaller --clean -y 'D:\AI\Local_Translation\LocalTranslationOverlay.spec'
+.\scripts\Build-LocalTranslationOverlay.ps1
 ```
+
+同様に `Build-LocalTranslationOverlay.cmd` でも起動できます。
 
 ## Current Capabilities
 
@@ -71,6 +76,12 @@ python main.py
 ## Dependency Manifest
 
 外部取得対象は [config/dependency_manifest.json](D:\AI\Local_Translation\config\dependency_manifest.json) で定義しています。
+
+## Dependency Management
+
+- `pyproject.toml` を正本にして runtime 依存を管理します
+- `requirements.txt` は互換用のミラーとして残しています
+- 起動は `.venv` を必ず経由する PowerShell スクリプトを使うと安定します
 
 ## Config Files
 

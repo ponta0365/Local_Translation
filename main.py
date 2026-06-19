@@ -11,5 +11,9 @@ if str(ROOT_DIR) not in sys.path:
 from app.bootstrap import run
 
 
+def main() -> int:
+    return run()
+
+
 if __name__ == "__main__":
-    raise SystemExit(run())
+    raise SystemExit(main())
