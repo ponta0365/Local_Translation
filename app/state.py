@@ -38,6 +38,8 @@ class AudioSettings:
     sample_rate: int = 16000
     channels: int = 1
     chunk_seconds: float = DEFAULT_AUDIO_CHUNK_SECONDS
+    capture_source_mode: str = "loopback"
+    capture_device_id: str = ""
     output_device_id: str = ""
 
 

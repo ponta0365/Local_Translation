@@ -64,24 +64,26 @@ class AudioCaptureWorker(QObject):
         self._running = True
         self._stop_event.clear()
         try:
-            speaker = _resolve_speaker(self._settings.output_device_id)
-            if speaker is None:
-                raise RuntimeError("音声取得元の再生デバイスが見つかりません。")
-            microphone = sc.get_microphone(id=str(speaker.id), include_loopback=True)
-            if microphone is None:
-                raise RuntimeError("WASAPI loopback デバイスを取得できません。")
+            capture_mode = (self._settings.capture_source_mode or "loopback").strip().lower()
+            source_name, recorder = _open_capture_recorder(
+                capture_mode=capture_mode,
+                device_id=self._settings.capture_device_id,
+                channels=self._settings.channels,
+            )
+            if recorder is None:
+                raise RuntimeError("音声取得元を開けませんでした。")
 
             target_rate = int(self._settings.sample_rate)
             block_frames = max(256, int(target_rate * 0.1))
             target_chunk_frames = max(block_frames, int(target_rate * self._settings.chunk_seconds))
-            self.status_changed.emit(f"音声取得開始: {speaker.name}")
-            self._logger.info("Audio capture started on device: %s", speaker.name)
+            self.status_changed.emit(f"音声取得開始: {source_name}")
+            self._logger.info("Audio capture started on source: %s", source_name)
 
-            with microphone.recorder(samplerate=target_rate, channels=self._settings.channels) as recorder:
+            with recorder(samplerate=target_rate, channels=self._settings.channels) as stream:
                 chunk_index = 0
                 buffer = np.empty(0, dtype=np.float32)
                 while self._running and not self._stop_event.is_set():
-                    data = recorder.record(numframes=block_frames)
+                    data = stream.record(numframes=block_frames)
                     if self._stop_event.is_set():
                         break
                     mono = _to_mono(data)
@@ -152,6 +154,15 @@ def list_output_devices() -> list[AudioDeviceOption]:
     return devices
 
 
+def list_capture_devices(capture_mode: str) -> list[AudioDeviceOption]:
+    if sc is None:
+        return []
+    mode = (capture_mode or "loopback").strip().lower()
+    if mode == "microphone":
+        return _list_microphones(include_loopback=False)
+    return _list_speakers()
+
+
 def _resolve_speaker(selected_device_id: str) -> object | None:
     if sc is None:
         return None
@@ -167,6 +178,79 @@ def _resolve_speaker(selected_device_id: str) -> object | None:
         return sc.default_speaker()
     except Exception:
         return None
+
+
+def _resolve_microphone(selected_device_id: str) -> object | None:
+    if sc is None:
+        return None
+    if selected_device_id:
+        try:
+            microphones = sc.all_microphones(include_loopback=False)
+        except Exception:
+            microphones = []
+        for microphone in microphones:
+            if str(getattr(microphone, "id", "")) == selected_device_id:
+                return microphone
+    try:
+        return sc.default_microphone()
+    except Exception:
+        return None
+
+
+def _list_speakers() -> list[AudioDeviceOption]:
+    devices: list[AudioDeviceOption] = []
+    seen: set[str] = set()
+    try:
+        speakers = sc.all_speakers()
+    except Exception:
+        return []
+    for speaker in speakers:
+        device_id = str(getattr(speaker, "id", ""))
+        name = str(getattr(speaker, "name", "")).strip()
+        if not device_id or device_id in seen:
+            continue
+        seen.add(device_id)
+        devices.append(AudioDeviceOption(device_id=device_id, name=name or device_id))
+    devices.sort(key=lambda item: item.name.lower())
+    return devices
+
+
+def _list_microphones(include_loopback: bool) -> list[AudioDeviceOption]:
+    devices: list[AudioDeviceOption] = []
+    seen: set[str] = set()
+    try:
+        microphones = sc.all_microphones(include_loopback=include_loopback)
+    except Exception:
+        return []
+    for microphone in microphones:
+        device_id = str(getattr(microphone, "id", ""))
+        name = str(getattr(microphone, "name", "")).strip()
+        if not device_id or device_id in seen:
+            continue
+        seen.add(device_id)
+        devices.append(AudioDeviceOption(device_id=device_id, name=name or device_id))
+    devices.sort(key=lambda item: item.name.lower())
+    return devices
+
+
+def _open_capture_recorder(
+    capture_mode: str,
+    device_id: str,
+    channels: int,
+):
+    if capture_mode == "microphone":
+        microphone = _resolve_microphone(device_id)
+        if microphone is None:
+            return "マイク", None
+        return str(getattr(microphone, "name", "マイク")), microphone.recorder
+
+    speaker = _resolve_speaker(device_id)
+    if speaker is None:
+        return "再生デバイス", None
+    microphone = sc.get_microphone(id=str(speaker.id), include_loopback=True)
+    if microphone is None:
+        return str(getattr(speaker, "name", "再生デバイス")), None
+    return str(getattr(speaker, "name", "再生デバイス")), microphone.recorder
 
 
 def _to_mono(data: np.ndarray) -> np.ndarray:

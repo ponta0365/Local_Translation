@@ -39,7 +39,7 @@ from app.state import (
     TranscriptionSettings,
     TranslationSettings,
 )
-from audio.capture import list_output_devices
+from audio.capture import list_capture_devices, list_output_devices
 
 
 class SettingsWindow(QWidget):
@@ -65,6 +65,7 @@ class SettingsWindow(QWidget):
         self._root_dir = root_dir
         self._model_candidates = self._discover_model_candidates()
         self._translation_model_candidates = self._discover_translation_model_candidates()
+        self._capture_device_mode = "loopback"
 
         content = QWidget()
         root_layout = QVBoxLayout(content)
@@ -122,6 +123,12 @@ class SettingsWindow(QWidget):
         group = QGroupBox("音声")
         form = QFormLayout()
 
+        self.audio_capture_mode = QComboBox()
+        self.audio_capture_mode.addItem("再生デバイス(ループバック)", "loopback")
+        self.audio_capture_mode.addItem("マイク", "microphone")
+        self.audio_capture_device = QComboBox()
+        self.audio_capture_device_refresh_button = QPushButton("一覧更新")
+
         self.audio_output_device = QComboBox()
         self.audio_output_device_refresh_button = QPushButton("一覧更新")
         self.audio_output_test_button = QPushButton("テスト再生")
@@ -137,26 +144,40 @@ class SettingsWindow(QWidget):
         self.chunk_seconds.setSingleStep(0.5)
         self.chunk_seconds.setDecimals(1)
 
+        self._refresh_audio_capture_devices()
         self._refresh_audio_output_devices()
 
-        device_row_widget = QWidget()
-        device_row = QHBoxLayout(device_row_widget)
-        device_row.setContentsMargins(0, 0, 0, 0)
-        device_row.addWidget(self.audio_output_device)
-        device_row.addWidget(self.audio_output_device_refresh_button)
-        device_row.addWidget(self.audio_output_test_button)
+        capture_row_widget = QWidget()
+        capture_row = QHBoxLayout(capture_row_widget)
+        capture_row.setContentsMargins(0, 0, 0, 0)
+        capture_row.addWidget(self.audio_capture_mode)
+        capture_row.addWidget(self.audio_capture_device)
+        capture_row.addWidget(self.audio_capture_device_refresh_button)
+
+        output_row_widget = QWidget()
+        output_row = QHBoxLayout(output_row_widget)
+        output_row.setContentsMargins(0, 0, 0, 0)
+        output_row.addWidget(self.audio_output_device)
+        output_row.addWidget(self.audio_output_device_refresh_button)
+        output_row.addWidget(self.audio_output_test_button)
 
         form.addRow("サンプルレート", self.sample_rate)
         form.addRow("チャンネル数", self.channels)
         form.addRow("チャンク秒数", self.chunk_seconds)
-        form.addRow("音声出力デバイス", device_row_widget)
+        form.addRow("音声取得元", capture_row_widget)
+        form.addRow("テスト再生先", output_row_widget)
         group.setLayout(form)
 
+        self.audio_capture_mode.currentIndexChanged.connect(self._refresh_audio_capture_devices)
+        self.audio_capture_device_refresh_button.clicked.connect(self._refresh_audio_capture_devices)
         self.audio_output_device_refresh_button.clicked.connect(self._refresh_audio_output_devices)
         self.audio_output_test_button.clicked.connect(self.test_audio_output_requested.emit)
+        self.audio_capture_device.currentIndexChanged.connect(self._emit_settings)
         self.audio_output_device.currentIndexChanged.connect(self._emit_settings)
         for control in (self.sample_rate, self.channels, self.chunk_seconds):
             self._connect_change(control)
+        self._connect_change(self.audio_capture_mode)
+        self._connect_change(self.audio_capture_device)
         self._connect_change(self.audio_output_device)
         return group
 
@@ -425,6 +446,8 @@ class SettingsWindow(QWidget):
         self.sample_rate.setValue(audio.sample_rate)
         self.channels.setValue(audio.channels)
         self.chunk_seconds.setValue(audio.chunk_seconds)
+        self._select_audio_capture_mode(audio.capture_source_mode)
+        self._select_audio_capture_device(audio.capture_device_id)
         self._select_audio_output_device(audio.output_device_id)
         self.transcription_enabled.setChecked(transcription.enabled)
         self.transcription_model.setText(transcription.model)
@@ -624,6 +647,22 @@ class SettingsWindow(QWidget):
         )
         items.append(
             {
+                "key": "audio_capture_mode",
+                "title": "音声取得モード",
+                "status": "OK" if settings.audio.capture_source_mode else "NG",
+                "detail": settings.audio.capture_source_mode or "未設定",
+            }
+        )
+        items.append(
+            {
+                "key": "audio_capture_device",
+                "title": "音声取得デバイス",
+                "status": "OK" if settings.audio.capture_device_id else "NG",
+                "detail": settings.audio.capture_device_id or "未設定",
+            }
+        )
+        items.append(
+            {
                 "key": "whisper_executable",
                 "title": "whisper.cpp 実行ファイル",
                 "status": "OK" if settings.transcription.executable_path else "NG",
@@ -687,6 +726,8 @@ class SettingsWindow(QWidget):
             sample_rate=self.sample_rate.value(),
             channels=self.channels.value(),
             chunk_seconds=self.chunk_seconds.value(),
+            capture_source_mode=self.audio_capture_mode.currentData() or "loopback",
+            capture_device_id=self.audio_capture_device.currentData() or "",
             output_device_id=self.audio_output_device.currentData() or "",
         )
 
@@ -785,6 +826,45 @@ class SettingsWindow(QWidget):
         self._building = previous_building
         if not previous_building and hasattr(self, "transcription_model"):
             self._emit_settings()
+
+    def _refresh_audio_capture_devices(self) -> None:
+        capture_mode = self.audio_capture_mode.currentData() if hasattr(self, "audio_capture_mode") else "loopback"
+        current_device_id = self.audio_capture_device.currentData() if hasattr(self, "audio_capture_device") else ""
+        previous_building = self._building
+        self._building = True
+        self.audio_capture_device.blockSignals(True)
+        self.audio_capture_device.clear()
+        self.audio_capture_device.addItem("既定の取得元", "")
+        for device in list_capture_devices(str(capture_mode or "loopback")):
+            self.audio_capture_device.addItem(device.name, device.device_id)
+        index = 0
+        if current_device_id:
+            for candidate_index in range(self.audio_capture_device.count()):
+                if self.audio_capture_device.itemData(candidate_index) == current_device_id:
+                    index = candidate_index
+                    break
+        self.audio_capture_device.setCurrentIndex(index)
+        self.audio_capture_device.blockSignals(False)
+        self._building = previous_building
+        if not previous_building and hasattr(self, "transcription_model"):
+            self._emit_settings()
+
+    def _select_audio_capture_mode(self, mode: str) -> None:
+        normalized = (mode or "loopback").strip().lower()
+        index = 0
+        for candidate_index in range(self.audio_capture_mode.count()):
+            if self.audio_capture_mode.itemData(candidate_index) == normalized:
+                index = candidate_index
+                break
+        self.audio_capture_mode.setCurrentIndex(index)
+
+    def _select_audio_capture_device(self, device_id: str) -> None:
+        index = 0
+        for candidate_index in range(self.audio_capture_device.count()):
+            if self.audio_capture_device.itemData(candidate_index) == device_id:
+                index = candidate_index
+                break
+        self.audio_capture_device.setCurrentIndex(index)
 
     def _select_audio_output_device(self, device_id: str) -> None:
         index = 0
