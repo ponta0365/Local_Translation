@@ -153,6 +153,7 @@ class AudioCaptureWorker(QObject):
 class AudioTestWorker(QObject):
     finished = Signal(bool, str, object)
     status_changed = Signal(str)
+    level_ready = Signal(float)
 
     def __init__(
         self,
@@ -187,6 +188,7 @@ class AudioTestWorker(QObject):
                     sample_rate=self._sample_rate,
                     channels=self._channels,
                     duration_seconds=self._duration_seconds,
+                    level_callback=self.level_ready.emit,
                     status_callback=self.status_changed.emit,
                 )
                 self.finished.emit(True, "recorded", result)
@@ -255,6 +257,7 @@ def record_test_audio_file(
     sample_rate: int = 16000,
     channels: int = 1,
     duration_seconds: float = 5.0,
+    level_callback=None,
     status_callback=None,
 ) -> AudioTestRecordingResult:
     if sc is None:
@@ -270,18 +273,36 @@ def record_test_audio_file(
 
     duration_seconds = max(1.0, min(10.0, float(duration_seconds)))
     sample_rate = max(8000, int(sample_rate))
-    frames = max(1, int(sample_rate * duration_seconds))
+    block_frames = max(256, int(sample_rate * 0.1))
+    total_frames = max(1, int(sample_rate * duration_seconds))
     if status_callback is not None:
         status_callback(f"録音中... {source_name} / {duration_seconds:.1f}秒")
+    collected: list[np.ndarray] = []
+    captured_frames = 0
     with recorder(samplerate=sample_rate, channels=channels) as stream:
-        data = stream.record(numframes=frames)
-    mono = _to_mono(data)
+        while captured_frames < total_frames:
+            frames = min(block_frames, total_frames - captured_frames)
+            data = stream.record(numframes=frames)
+            mono = _to_mono(data)
+            if mono.size == 0:
+                continue
+            collected.append(mono)
+            captured_frames += mono.size
+            if level_callback is not None:
+                rms = float(np.sqrt(np.mean(np.square(mono))))
+                level_callback(max(0.0, min(1.0, rms)))
+    mono = np.concatenate(collected) if collected else np.empty(0, dtype=np.float32)
     if mono.size == 0:
         raise RuntimeError("録音データが取得できませんでした。")
     rms_level = float(np.sqrt(np.mean(np.square(mono))))
     peak_level = float(np.max(np.abs(mono)))
     wav_path.parent.mkdir(parents=True, exist_ok=True)
     _write_wav_file(wav_path, mono, sample_rate)
+    if status_callback is not None:
+        if rms_level < 1.0e-4:
+            status_callback("録音完了: 入力がほぼ無音です。デバイス設定を確認してください。")
+        else:
+            status_callback("録音完了")
     return AudioTestRecordingResult(
         source_name=source_name,
         wav_path=wav_path,

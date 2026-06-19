@@ -411,6 +411,7 @@ class AppController(QObject):
 
         self._audio_test_thread.started.connect(self._audio_test_worker.run)
         self._audio_test_worker.status_changed.connect(self.settings_window.set_runtime_status)
+        self._audio_test_worker.level_ready.connect(self.settings_window.set_audio_level)
         self._audio_test_worker.finished.connect(self._handle_audio_test_finished)
         self._audio_test_worker.finished.connect(self._audio_test_thread.quit)
         self._audio_test_worker.finished.connect(self._audio_test_worker.deleteLater)
