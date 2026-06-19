@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -99,10 +99,12 @@ class SetupWorker(QObject):
 
 
 class SetupDialog(QDialog):
-    def __init__(self, manager: SetupManager, settings: AppSettings, parent=None) -> None:
+    def __init__(self, manager: SetupManager, settings: AppSettings, parent=None, auto_task: str | None = None) -> None:
         super().__init__(parent)
         self._manager = manager
         self._settings = settings
+        self._auto_task = auto_task
+        self._auto_task_started = False
         self._thread: QThread | None = None
         self._worker: SetupWorker | None = None
 
@@ -121,6 +123,8 @@ class SetupDialog(QDialog):
         layout.addLayout(self._build_actions())
 
         self.refresh_status()
+        if self._auto_task:
+            QTimer.singleShot(0, self._run_auto_task)
 
     def _build_status_group(self) -> QGroupBox:
         group = QGroupBox("依存状態")
@@ -299,6 +303,8 @@ class SetupDialog(QDialog):
         if not success:
             self._append_log("セットアップに失敗しました。")
         self.refresh_status()
+        if success and self._auto_task and not self._manager.get_missing_dependencies(self._settings):
+            self.accept()
         self._set_busy(False)
 
     def _clear_task_handles(self) -> None:
@@ -338,3 +344,10 @@ class SetupDialog(QDialog):
         self.ollama_check_button.setEnabled(not busy)
         self.refresh_button.setEnabled(not busy)
         self.continue_button.setEnabled(False if busy else not self._manager.get_missing_dependencies(self._settings))
+
+    def _run_auto_task(self) -> None:
+        if self._auto_task_started or self._auto_task is None:
+            return
+        self._auto_task_started = True
+        self._append_log("日本語音声向けの自動セットアップを開始します。")
+        self._start_task(TaskRequest(kind=self._auto_task, payload=""))

@@ -36,6 +36,10 @@ def _translation_only_missing_dependencies(missing_dependencies) -> bool:
     )
 
 
+def _whisper_dependencies_missing(missing_dependencies) -> bool:
+    return any(item.key in {"whisper_executable", "whisper_model"} for item in missing_dependencies)
+
+
 def _looks_like_english_only_whisper_model(model_name: str) -> bool:
     normalized = model_name.strip().lower()
     if not normalized:
@@ -134,7 +138,10 @@ def run() -> int:
                 logger.info("Translation host for this run: %s", runtime_translation_host)
 
         if missing_dependencies:
-            setup_dialog = SetupDialog(setup_manager, settings)
+            auto_task = "japanese_voice_setup" if _whisper_dependencies_missing(missing_dependencies) else None
+            if auto_task:
+                logger.info("Japanese voice setup will auto-start in the setup dialog.")
+            setup_dialog = SetupDialog(setup_manager, settings, auto_task=auto_task)
             if setup_dialog.exec() != SetupDialog.DialogCode.Accepted:
                 logger.info("Setup canceled before application startup.")
                 return 0
