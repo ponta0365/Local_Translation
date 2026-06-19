@@ -128,6 +128,37 @@ class AudioCaptureWorker(QObject):
         self._stop_event.set()
 
 
+def probe_audio_input_level(
+    capture_mode: str,
+    device_id: str,
+    *,
+    sample_rate: int = 16000,
+    channels: int = 1,
+    duration_seconds: float = 0.5,
+) -> tuple[str, float, float]:
+    if sc is None:
+        raise RuntimeError("soundcard がインストールされていないため入力テストを実行できません。")
+
+    source_name, recorder = _open_capture_recorder(
+        capture_mode=(capture_mode or "loopback").strip().lower(),
+        device_id=device_id,
+        channels=channels,
+    )
+    if recorder is None:
+        raise RuntimeError("音声取得元を開けませんでした。")
+
+    test_rate = max(8000, int(sample_rate))
+    test_frames = max(1, int(test_rate * max(0.2, min(2.0, float(duration_seconds)))))
+    with recorder(samplerate=test_rate, channels=channels) as stream:
+        data = stream.record(numframes=test_frames)
+    mono = _to_mono(data)
+    if mono.size == 0:
+        return source_name, 0.0, 0.0
+    rms_level = float(np.sqrt(np.mean(np.square(mono))))
+    peak_level = float(np.max(np.abs(mono)))
+    return source_name, rms_level, peak_level
+
+
 def play_test_tone(selected_device_id: str, sample_rate: int = 44100, duration_seconds: float = 0.8) -> str:
     if sc is None:
         raise RuntimeError("soundcard がインストールされていないためテスト再生を開始できません。")

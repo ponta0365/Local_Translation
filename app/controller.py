@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QThread, QTimer
 from PySide6.QtGui import QGuiApplication, QClipboard
 
 from app.state import AppSettings, SubtitleEntry
-from audio.capture import AudioCaptureWorker, AudioChunk, play_test_tone
+from audio.capture import AudioCaptureWorker, AudioChunk, play_test_tone, probe_audio_input_level
 from logs.history_writer import SubtitleHistoryWriter
 from logs.logger import get_logger
 from overlay.overlay_window import OverlayWindow
@@ -61,6 +61,7 @@ class AppController(QObject):
         self.settings_window.settings_changed.connect(self.apply_settings)
         self.settings_window.test_requested.connect(self.show_test_subtitle)
         self.settings_window.test_audio_output_requested.connect(self.test_audio_output)
+        self.settings_window.test_audio_input_requested.connect(self.test_audio_input)
         self.settings_window.save_requested.connect(self.save_settings)
         self.settings_window.start_requested.connect(self.start_processing)
         self.settings_window.stop_requested.connect(self.stop_processing)
@@ -132,6 +133,35 @@ class AppController(QObject):
         except Exception as exc:
             self.settings_window.set_runtime_status(f"テスト再生に失敗しました: {exc}")
             self._logger.exception("Audio test playback failed.")
+
+    def test_audio_input(self) -> None:
+        if self._is_running:
+            self.settings_window.set_runtime_status("音声取得中は入力テストできません。停止してから実行してください。")
+            return
+        audio = self._settings.audio
+        self.settings_window.set_runtime_status("入力テスト中...")
+        try:
+            source_name, rms_level, peak_level = probe_audio_input_level(
+                audio.capture_source_mode,
+                audio.capture_device_id,
+                sample_rate=audio.sample_rate,
+                channels=audio.channels,
+                duration_seconds=0.8,
+            )
+            self.settings_window.set_audio_source(source_name)
+            self.settings_window.set_audio_level(max(rms_level, peak_level))
+            self.settings_window.set_runtime_status(
+                f"入力テスト: {source_name} / RMS {rms_level:.5f} / Peak {peak_level:.5f}"
+            )
+            self._logger.info(
+                "Audio input test source=%s rms=%.5f peak=%.5f",
+                source_name,
+                rms_level,
+                peak_level,
+            )
+        except Exception as exc:
+            self.settings_window.set_runtime_status(f"入力テストに失敗しました: {exc}")
+            self._logger.exception("Audio input test failed.")
 
     def save_settings(self) -> None:
         self._settings_manager.save(self._settings)
