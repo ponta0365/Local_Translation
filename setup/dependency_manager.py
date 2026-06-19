@@ -114,7 +114,7 @@ class SetupManager:
     def find_existing_whisper_executables(self) -> list[Path]:
         candidates: list[Path] = []
         seen: set[str] = set()
-        search_roots = [*self._whisper_search_roots(), self.root_dir / "whisper.cpp"]
+        search_roots = [self.root_dir / "whisper.cpp", *self._whisper_search_roots()]
         current = os.environ.get("LOCALAPPDATA")
         if current:
             search_roots.append(Path(current) / "whisper.cpp")

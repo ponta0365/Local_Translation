@@ -81,6 +81,12 @@ py -3.12 -m pip install -e .
 - リンク切れ対策として、[config/dependency_manifest_ai_prompt.json](D:\AI\Local_Translation\config\dependency_manifest_ai_prompt.json) を AI に渡して最新のダウンロード先へ更新した manifest を再生成できます。
 - 再生成した `dependency_manifest.json` は、そのまま差し替える前に内容を確認してください。
 
+## License
+
+- 本体コードは GPLv3 以降で配布します
+- 第三者ライセンス一覧は [THIRD_PARTY_NOTICES.md](/D:/AI/Local_Translation/THIRD_PARTY_NOTICES.md) を参照してください
+- 配布用 EXE にも `LICENSE` と `THIRD_PARTY_NOTICES.md` を同梱します
+
 ## Dependency Management
 
 - `pyproject.toml` を正本にして runtime 依存を管理します

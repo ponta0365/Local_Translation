@@ -2,20 +2,29 @@
 
 from pathlib import Path
 
+from PyInstaller.building.datastruct import Tree
+
 project_root = Path.cwd()
 config_dir = project_root / 'config'
+whisper_dir = project_root / 'whisper.cpp'
 
 block_cipher = None
 
+
+datas = [
+        ('LICENSE', '.'),
+        ('THIRD_PARTY_NOTICES.md', '.'),
+        (str(config_dir / 'default_settings.json'), 'config'),
+        (str(config_dir / 'dependency_manifest.json'), 'config'),
+    ]
+if whisper_dir.exists():
+    datas += Tree(str(whisper_dir), prefix='whisper.cpp')
 
 a = Analysis(
     ['main.py'],
     pathex=[str(project_root)],
     binaries=[],
-    datas=[
-        (str(config_dir / 'default_settings.json'), 'config'),
-        (str(config_dir / 'dependency_manifest.json'), 'config'),
-    ],
+    datas=datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

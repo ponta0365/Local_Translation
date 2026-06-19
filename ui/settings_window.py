@@ -47,9 +47,9 @@ from audio.capture import default_capture_device_name, list_capture_devices, lis
 
 def _whisper_search_roots(root_dir: Path) -> list[Path]:
     return [
+        root_dir / "whisper.cpp",
         Path("D:/AI/whisper.cpp_20260620"),
         Path("D:/AI/whisper.cpp令和8年6月20日(土)更新版"),
-        root_dir / "whisper.cpp",
         Path("D:/AI/whisper.cpp"),
     ]
 
