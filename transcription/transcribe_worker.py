@@ -68,6 +68,7 @@ class TranscriptionWorker(QObject):
         finally:
             self._running = False
             self._drain_queue()
+            self._runner.close()
             self.status_changed.emit("文字起こし停止")
             self._logger.info("Transcription worker stopped.")
             self.finished.emit()
