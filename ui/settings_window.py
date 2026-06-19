@@ -49,6 +49,7 @@ class SettingsWindow(QWidget):
     start_requested = Signal()
     stop_requested = Signal()
     retry_translation_requested = Signal()
+    test_audio_output_requested = Signal()
     open_setup_requested = Signal()
     open_japanese_setup_requested = Signal()
     export_diagnostics_requested = Signal()
@@ -123,6 +124,7 @@ class SettingsWindow(QWidget):
 
         self.audio_output_device = QComboBox()
         self.audio_output_device_refresh_button = QPushButton("一覧更新")
+        self.audio_output_test_button = QPushButton("テスト再生")
         self.sample_rate = QSpinBox()
         self.sample_rate.setRange(8000, 48000)
         self.sample_rate.setSingleStep(1000)
@@ -142,6 +144,7 @@ class SettingsWindow(QWidget):
         device_row.setContentsMargins(0, 0, 0, 0)
         device_row.addWidget(self.audio_output_device)
         device_row.addWidget(self.audio_output_device_refresh_button)
+        device_row.addWidget(self.audio_output_test_button)
 
         form.addRow("サンプルレート", self.sample_rate)
         form.addRow("チャンネル数", self.channels)
@@ -150,6 +153,7 @@ class SettingsWindow(QWidget):
         group.setLayout(form)
 
         self.audio_output_device_refresh_button.clicked.connect(self._refresh_audio_output_devices)
+        self.audio_output_test_button.clicked.connect(self.test_audio_output_requested.emit)
         self.audio_output_device.currentIndexChanged.connect(self._emit_settings)
         for control in (self.sample_rate, self.channels, self.chunk_seconds):
             self._connect_change(control)
@@ -470,6 +474,7 @@ class SettingsWindow(QWidget):
         self.start_button.setEnabled(not is_running)
         self.stop_button.setEnabled(is_running)
         self.retry_translation_button.setEnabled(is_running)
+        self.audio_output_test_button.setEnabled(True)
         self.open_setup_button.setEnabled(True)
         self.open_japanese_setup_button.setEnabled(True)
 

@@ -8,7 +8,7 @@ from PySide6.QtCore import QObject, QThread, QTimer
 from PySide6.QtGui import QGuiApplication, QClipboard
 
 from app.state import AppSettings, SubtitleEntry
-from audio.capture import AudioCaptureWorker, AudioChunk
+from audio.capture import AudioCaptureWorker, AudioChunk, play_test_tone
 from logs.history_writer import SubtitleHistoryWriter
 from logs.logger import get_logger
 from overlay.overlay_window import OverlayWindow
@@ -60,6 +60,7 @@ class AppController(QObject):
 
         self.settings_window.settings_changed.connect(self.apply_settings)
         self.settings_window.test_requested.connect(self.show_test_subtitle)
+        self.settings_window.test_audio_output_requested.connect(self.test_audio_output)
         self.settings_window.save_requested.connect(self.save_settings)
         self.settings_window.start_requested.connect(self.start_processing)
         self.settings_window.stop_requested.connect(self.stop_processing)
@@ -114,6 +115,23 @@ class AppController(QObject):
                 target_language="en",
             )
         )
+
+    def test_audio_output(self) -> None:
+        if self._is_running:
+            self.settings_window.set_runtime_status("音声取得中はテスト再生できません。停止してから実行してください。")
+            return
+        device_id = self._settings.audio.output_device_id
+        self.settings_window.set_runtime_status("テスト再生中...")
+        try:
+            device_name = play_test_tone(device_id, sample_rate=self._settings.audio.sample_rate)
+            if device_name:
+                self.settings_window.set_runtime_status(f"テスト再生しました: {device_name}")
+            else:
+                self.settings_window.set_runtime_status("テスト再生しました。")
+            self._logger.info("Audio test tone played on device: %s", device_name or device_id or "default")
+        except Exception as exc:
+            self.settings_window.set_runtime_status(f"テスト再生に失敗しました: {exc}")
+            self._logger.exception("Audio test playback failed.")
 
     def save_settings(self) -> None:
         self._settings_manager.save(self._settings)

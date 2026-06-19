@@ -120,6 +120,18 @@ class AudioCaptureWorker(QObject):
         self._stop_event.set()
 
 
+def play_test_tone(selected_device_id: str, sample_rate: int = 44100, duration_seconds: float = 0.8) -> str:
+    if sc is None:
+        raise RuntimeError("soundcard がインストールされていないためテスト再生を開始できません。")
+    speaker = _resolve_speaker(selected_device_id)
+    if speaker is None:
+        raise RuntimeError("テスト再生先の再生デバイスが見つかりません。")
+
+    tone = _build_test_tone(sample_rate=sample_rate, duration_seconds=duration_seconds)
+    speaker.play(tone, samplerate=sample_rate, channels=1)
+    return str(getattr(speaker, "name", ""))
+
+
 def list_output_devices() -> list[AudioDeviceOption]:
     if sc is None:
         return []
@@ -164,3 +176,16 @@ def _to_mono(data: np.ndarray) -> np.ndarray:
     if array.ndim == 2:
         return np.mean(array, axis=1, dtype=np.float32)
     return np.empty(0, dtype=np.float32)
+
+
+def _build_test_tone(sample_rate: int, duration_seconds: float) -> np.ndarray:
+    duration_seconds = max(0.2, min(2.0, float(duration_seconds)))
+    sample_rate = max(8000, int(sample_rate))
+    frames = max(1, int(sample_rate * duration_seconds))
+    t = np.linspace(0.0, duration_seconds, num=frames, endpoint=False, dtype=np.float32)
+    envelope = np.linspace(0.0, 1.0, num=min(128, frames), endpoint=False, dtype=np.float32)
+    tone = (0.18 * np.sin(2.0 * np.pi * 880.0 * t)).astype(np.float32, copy=False)
+    if envelope.size:
+        tone[: envelope.size] *= envelope
+        tone[-envelope.size :] *= envelope[::-1]
+    return tone.astype(np.float32, copy=False)
