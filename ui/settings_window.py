@@ -128,7 +128,7 @@ class SettingsWindow(QWidget):
         form = QFormLayout()
 
         self.audio_capture_mode = QComboBox()
-        self.audio_capture_mode.addItem("再生デバイス(ループバック)", "loopback")
+        self.audio_capture_mode.addItem("スピーカー(ループバック)", "loopback")
         self.audio_capture_mode.addItem("マイク", "microphone")
         self.audio_capture_device = QComboBox()
         self.audio_capture_device_refresh_button = QPushButton("一覧更新")
@@ -884,8 +884,6 @@ class SettingsWindow(QWidget):
         self.transcription_enabled.setChecked(True)
         self.transcription_language.setText("ja")
         self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
-        self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
-        self._select_audio_capture_device("")
         self._select_language_profile_preset(
             "ja",
             "en" if preset_key == "ja_translate" else "ja",

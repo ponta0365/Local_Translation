@@ -107,7 +107,6 @@ def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> boo
         source_language != "ja"
         or target_language != "en"
         or _looks_like_english_only_whisper_model(model_name)
-        or audio.capture_source_mode != "microphone"
     )
     if not needs_profile:
         return False
@@ -120,9 +119,6 @@ def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> boo
 
     transcription.language = "ja"
     translation.target_language = "en"
-    if audio.capture_source_mode != "microphone":
-        audio.capture_source_mode = "microphone"
-        audio.capture_device_id = ""
     transcription.model = multilingual_model_path.stem.removeprefix("ggml-")
     transcription.model_path = str(multilingual_model_path)
     if transcription.beam_size < 5:
