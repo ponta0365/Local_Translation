@@ -338,6 +338,7 @@ class AppController(QObject):
         )
         if self._transcription_worker is not None:
             self._transcription_worker.enqueue_chunk(chunk)
+        self.settings_window.set_audio_level(chunk.rms_level)
         self.settings_window.set_runtime_status(
             f"受信チャンク {self._chunk_count}: {chunk.start_time:.1f}s - {chunk.end_time:.1f}s / RMS {chunk.rms_level:.4f}"
         )
@@ -434,6 +435,7 @@ class AppController(QObject):
 
     def _handle_audio_error(self, message: str) -> None:
         self._logger.error("Audio capture error: %s", message)
+        self.settings_window.set_audio_level(0.0)
         self.settings_window.set_runtime_status(f"音声エラー: {message}")
 
     def _handle_transcription_error(self, message: str) -> None:
@@ -459,6 +461,7 @@ class AppController(QObject):
 
     def _handle_audio_finished(self) -> None:
         self._logger.info("Audio capture finished.")
+        self.settings_window.set_audio_level(0.0)
 
     def _handle_transcription_finished(self) -> None:
         self._logger.info("Transcription finished.")

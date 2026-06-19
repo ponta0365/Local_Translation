@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QProgressBar,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -128,6 +129,11 @@ class SettingsWindow(QWidget):
         self.audio_capture_mode.addItem("マイク", "microphone")
         self.audio_capture_device = QComboBox()
         self.audio_capture_device_refresh_button = QPushButton("一覧更新")
+        self.audio_input_level = QProgressBar()
+        self.audio_input_level.setRange(0, 100)
+        self.audio_input_level.setTextVisible(False)
+        self.audio_input_level.setValue(0)
+        self.audio_input_level_label = QLabel("入力レベル: 0%")
 
         self.audio_output_device = QComboBox()
         self.audio_output_device_refresh_button = QPushButton("一覧更新")
@@ -176,9 +182,7 @@ class SettingsWindow(QWidget):
         self.audio_output_device.currentIndexChanged.connect(self._emit_settings)
         for control in (self.sample_rate, self.channels, self.chunk_seconds):
             self._connect_change(control)
-        self._connect_change(self.audio_capture_mode)
-        self._connect_change(self.audio_capture_device)
-        self._connect_change(self.audio_output_device)
+        form.addRow(self.audio_input_level_label, self.audio_input_level)
         return group
 
     def _build_transcription_group(self) -> QGroupBox:
@@ -187,6 +191,12 @@ class SettingsWindow(QWidget):
 
         self.transcription_enabled = QCheckBox("whisper.cpp を使う")
         self.transcription_enabled.setChecked(True)
+        self.transcription_workflow_preset = QComboBox()
+        self.transcription_workflow_preset.addItem("手動指定", "")
+        self.transcription_workflow_preset.addItem("日本語診断（軽量）", "ja_diag_light")
+        self.transcription_workflow_preset.addItem("日本語字幕", "ja_subtitle")
+        self.transcription_workflow_preset.addItem("日本語＋英訳", "ja_translate")
+        self.transcription_workflow_preset.addItem("日本語高精度", "ja_high")
         self.language_profile_preset = QComboBox()
         self.language_profile_preset.addItem("手動指定", "")
         self.language_profile_preset.addItem("日本語音声 → 英訳", "ja_en")
@@ -207,6 +217,7 @@ class SettingsWindow(QWidget):
         self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
 
         form.addRow(self.transcription_enabled)
+        form.addRow("動作プリセット", self.transcription_workflow_preset)
         form.addRow("言語プリセット", self.language_profile_preset)
         form.addRow("モデル候補", self.transcription_model_preset)
         form.addRow("モデル名", self.transcription_model)
@@ -218,10 +229,12 @@ class SettingsWindow(QWidget):
         group.setLayout(form)
 
         self.transcription_model_preset.currentIndexChanged.connect(self._apply_selected_model_preset)
+        self.transcription_workflow_preset.currentIndexChanged.connect(self._apply_selected_transcription_workflow)
         self.language_profile_preset.currentIndexChanged.connect(self._apply_selected_language_profile)
 
         for control in (
             self.transcription_enabled,
+            self.transcription_workflow_preset,
             self.language_profile_preset,
             self.transcription_model,
             self.transcription_language,
@@ -448,7 +461,6 @@ class SettingsWindow(QWidget):
         self.chunk_seconds.setValue(audio.chunk_seconds)
         self._select_audio_capture_mode(audio.capture_source_mode)
         self._select_audio_capture_device(audio.capture_device_id)
-        self._select_audio_output_device(audio.output_device_id)
         self.transcription_enabled.setChecked(transcription.enabled)
         self.transcription_model.setText(transcription.model)
         self.transcription_language.setText(transcription.language)
@@ -456,13 +468,22 @@ class SettingsWindow(QWidget):
         self.transcription_model_path.setText(transcription.model_path)
         self.transcription_beam_size.setValue(transcription.beam_size)
         self.transcription_aggressive_filter.setChecked(transcription.aggressive_filter)
-        self._select_language_profile_preset(transcription.language, translation.target_language, translation.enabled)
-        self._select_model_preset(transcription.model_path)
         self.translation_enabled.setChecked(translation.enabled)
         self.translation_model.setText(translation.model)
         self.translation_host.setText(translation.host)
         self.translation_target_language.setText(translation.target_language)
         self.translation_temperature.setValue(translation.temperature)
+        self._select_audio_output_device(audio.output_device_id)
+        self._select_transcription_workflow_preset(
+            transcription.language,
+            transcription.beam_size,
+            transcription.aggressive_filter,
+            audio.capture_source_mode,
+            translation.enabled,
+            translation.target_language,
+        )
+        self._select_language_profile_preset(transcription.language, translation.target_language, translation.enabled)
+        self._select_model_preset(transcription.model_path)
         self._select_translation_model_preset(translation.model)
         self.logging_enabled.setChecked(logging_settings.enabled)
         self.logging_save_history.setChecked(logging_settings.save_history)
@@ -489,6 +510,12 @@ class SettingsWindow(QWidget):
 
     def set_runtime_status(self, text: str) -> None:
         self.runtime_status.setText(text)
+
+    def set_audio_level(self, rms_level: float) -> None:
+        normalized = max(0.0, min(1.0, float(rms_level) * 12.0))
+        percent = int(normalized * 100)
+        self.audio_input_level.setValue(percent)
+        self.audio_input_level_label.setText(f"入力レベル: {percent}%")
 
     def set_translation_runtime_host(self, host: str | None) -> None:
         self.translation_runtime_host.setText(self._format_translation_runtime_host(host))
@@ -804,6 +831,95 @@ class SettingsWindow(QWidget):
             return
         self.translation_model.setText(str(selected_model))
         self._emit_settings()
+
+    def _apply_selected_transcription_workflow(self) -> None:
+        if self._building:
+            return
+        preset = self.transcription_workflow_preset.currentData()
+        if not preset:
+            self._emit_settings()
+            return
+        self._building = True
+        self._apply_transcription_workflow_preset(str(preset))
+        self._building = False
+        self._emit_settings()
+
+    def _apply_transcription_workflow_preset(self, preset_key: str) -> None:
+        self.transcription_enabled.setChecked(True)
+        self.transcription_language.setText("ja")
+        self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
+        self._select_language_profile_preset(
+            "ja",
+            "en" if preset_key == "ja_translate" else "ja",
+            preset_key == "ja_translate",
+        )
+
+        if preset_key == "ja_diag_light":
+            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
+            self.chunk_seconds.setValue(4.0)
+            self.transcription_beam_size.setValue(1)
+            self.transcription_aggressive_filter.setChecked(True)
+            self.translation_enabled.setChecked(False)
+            self.translation_target_language.setText("ja")
+            self.show_english.setChecked(True)
+            self.show_japanese.setChecked(False)
+        elif preset_key == "ja_subtitle":
+            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
+            self.chunk_seconds.setValue(3.0)
+            self.transcription_beam_size.setValue(3)
+            self.transcription_aggressive_filter.setChecked(False)
+            self.translation_enabled.setChecked(False)
+            self.translation_target_language.setText("ja")
+            self.show_english.setChecked(True)
+            self.show_japanese.setChecked(False)
+        elif preset_key == "ja_translate":
+            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
+            self.chunk_seconds.setValue(3.0)
+            self.transcription_beam_size.setValue(3)
+            self.transcription_aggressive_filter.setChecked(False)
+            self.translation_enabled.setChecked(True)
+            self.translation_target_language.setText("en")
+            self.show_english.setChecked(True)
+            self.show_japanese.setChecked(True)
+        elif preset_key == "ja_high":
+            self.audio_capture_mode.setCurrentIndex(self._preset_index_for_key_in_combo(self.audio_capture_mode, "microphone"))
+            self.chunk_seconds.setValue(4.0)
+            self.transcription_beam_size.setValue(5)
+            self.transcription_aggressive_filter.setChecked(False)
+            self.translation_enabled.setChecked(False)
+            self.translation_target_language.setText("ja")
+            self.show_english.setChecked(True)
+            self.show_japanese.setChecked(False)
+
+    def _select_transcription_workflow_preset(
+        self,
+        source_language: str,
+        beam_size: int,
+        aggressive_filter: bool,
+        capture_source_mode: str,
+        translation_enabled: bool,
+        translation_target_language: str,
+    ) -> None:
+        key = ""
+        if source_language == "ja" and translation_enabled and translation_target_language == "en" and beam_size <= 3 and capture_source_mode == "microphone":
+            key = "ja_translate"
+        elif source_language == "ja" and not translation_enabled and beam_size <= 2 and aggressive_filter and capture_source_mode == "microphone":
+            key = "ja_diag_light"
+        elif source_language == "ja" and not translation_enabled and beam_size == 3 and capture_source_mode == "microphone":
+            key = "ja_subtitle"
+        elif source_language == "ja" and not translation_enabled and beam_size >= 5 and capture_source_mode == "microphone":
+            key = "ja_high"
+        self.transcription_workflow_preset.setCurrentIndex(self._preset_index_for_key(key))
+
+    @staticmethod
+    def _preset_index_for_key_in_combo(combo: QComboBox, key: str) -> int:
+        index = 0
+        for candidate_index in range(combo.count()):
+            data = combo.itemData(candidate_index)
+            if data == key:
+                index = candidate_index
+                break
+        return index
 
     def _refresh_audio_output_devices(self) -> None:
         current_device_id = self.audio_output_device.currentData() if hasattr(self, "audio_output_device") else ""
