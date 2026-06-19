@@ -78,11 +78,20 @@ class _SoundDeviceRecorderSession:
     def __enter__(self) -> "_SoundDeviceRecorderSession":
         if sd is None:
             raise RuntimeError("sounddevice がインストールされていません。")
+        extra_settings = None
+        if self._device is not None:
+            try:
+                device_info = sd.query_devices(self._device, kind="input")
+                if _is_wasapi_hostapi(int(device_info.get("hostapi", -1))):
+                    extra_settings = sd.WasapiSettings(auto_convert=True)
+            except Exception:
+                extra_settings = None
         self._stream = sd.InputStream(
             device=self._device,
             samplerate=self._samplerate,
             channels=self._channels,
             dtype="float32",
+            extra_settings=extra_settings,
         )
         self._stream.__enter__()
         return self
@@ -480,14 +489,19 @@ def _resolve_sounddevice_input_device(selected_device_id: str) -> int | str | No
     except Exception:
         return None
 
-    candidates: list[int] = []
+    preferred: list[int] = []
+    fallback: list[int] = []
     for index, device in enumerate(devices):
         try:
             if int(device.get("max_input_channels", 0)) <= 0:
                 continue
         except Exception:
             continue
-        candidates.append(index)
+        if _is_wasapi_hostapi(int(device.get("hostapi", -1))):
+            preferred.append(index)
+        else:
+            fallback.append(index)
+    candidates = sorted(preferred or fallback, key=lambda idx: _sounddevice_input_device_score(devices[idx], idx))
 
     if selected_device_id:
         normalized = selected_device_id.strip()
@@ -565,6 +579,8 @@ def _list_sounddevice_microphones() -> list[AudioDeviceOption]:
         all_devices = sd.query_devices()
     except Exception:
         return []
+    preferred: list[tuple[int, AudioDeviceOption]] = []
+    fallback: list[tuple[int, AudioDeviceOption]] = []
     for index, device in enumerate(all_devices):
         try:
             if int(device.get("max_input_channels", 0)) <= 0:
@@ -573,12 +589,20 @@ def _list_sounddevice_microphones() -> list[AudioDeviceOption]:
             continue
         device_id = f"sd:{index}"
         name = str(device.get("name", "")).strip()
+        hostapi = int(device.get("hostapi", -1))
+        hostapi_name = _sounddevice_hostapi_name(hostapi)
+        label = f"{name} [{hostapi_name}]" if hostapi_name else name
         if device_id in seen:
             continue
         seen.add(device_id)
-        devices.append(AudioDeviceOption(device_id=device_id, name=name or device_id))
-    devices.sort(key=lambda item: item.name.lower())
-    return devices
+        option = AudioDeviceOption(device_id=device_id, name=label or device_id)
+        if _is_wasapi_hostapi(hostapi):
+            preferred.append((_sounddevice_input_device_score(device, index), option))
+        else:
+            fallback.append((_sounddevice_input_device_score(device, index), option))
+    preferred.sort(key=lambda item: (item[0], item[1].name.lower()))
+    fallback.sort(key=lambda item: (item[0], item[1].name.lower()))
+    return [item[1] for item in preferred + fallback]
 
 
 def _list_microphones(include_loopback: bool) -> list[AudioDeviceOption]:
@@ -651,6 +675,51 @@ def _capture_channels_for_runtime(requested_channels: int, *, backend: str) -> i
     if backend == "soundcard" and sys.platform == "win32" and channels == 1:
         return 2
     return channels
+
+
+def _is_wasapi_hostapi(hostapi_index: int) -> bool:
+    if sd is None or hostapi_index < 0:
+        return False
+    try:
+        hostapis = sd.query_hostapis()
+    except Exception:
+        return False
+    if hostapi_index >= len(hostapis):
+        return False
+    name = str(hostapis[hostapi_index].get("name", "")).lower()
+    return "wasapi" in name
+
+
+def _sounddevice_hostapi_name(hostapi_index: int) -> str:
+    if sd is None or hostapi_index < 0:
+        return ""
+    try:
+        hostapis = sd.query_hostapis()
+    except Exception:
+        return ""
+    if hostapi_index >= len(hostapis):
+        return ""
+    return str(hostapis[hostapi_index].get("name", "")).strip()
+
+
+def _sounddevice_input_device_score(device: dict, index: int | None = None) -> int:
+    name = str(device.get("name", "")).lower()
+    score = 0
+    if any(keyword in name for keyword in ("cable", "virtual", "mapper", "steam streaming", "oculus")):
+        score += 100
+    if "microphone" not in name and "マイク" not in name:
+        score += 10
+    hostapi = int(device.get("hostapi", -1))
+    if not _is_wasapi_hostapi(hostapi):
+        score += 20
+    default_device = getattr(sd.default, "device", None) if sd is not None else None
+    if index is not None and isinstance(default_device, (tuple, list)) and default_device:
+        try:
+            if int(default_device[0]) == int(index):
+                score -= 5
+        except Exception:
+            pass
+    return score
 
 
 def _write_wav_file(path: Path, samples: np.ndarray, sample_rate: int) -> None:
