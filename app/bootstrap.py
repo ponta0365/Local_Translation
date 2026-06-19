@@ -96,7 +96,7 @@ def run() -> int:
 
     ole_initialized = _initialize_ole()
     try:
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QMessageBox
 
         from app.controller import AppController
         from app.state import SubtitleEntry
@@ -109,7 +109,18 @@ def run() -> int:
         if _auto_apply_japanese_source_profile(settings, root_dir, logger):
             settings_manager.save(settings)
             logger.info("Japanese source profile applied automatically at startup.")
-        setup_manager = SetupManager(root_dir, resource_dir)
+        try:
+            setup_manager = SetupManager(root_dir, resource_dir)
+        except Exception as exc:
+            logger.exception("Dependency manifest could not be loaded.")
+            QMessageBox.critical(
+                None,
+                "依存定義の読み込みに失敗しました",
+                "dependency_manifest.json またはその schema に問題があります。\n"
+                "config/dependency_manifest.json を差し替えるか、スキーマを確認してください。\n\n"
+                f"詳細: {exc}",
+            )
+            return 1
 
         missing_dependencies = setup_manager.get_missing_dependencies(settings)
         if missing_dependencies and _translation_only_missing_dependencies(missing_dependencies):

@@ -4,14 +4,16 @@
   "source_file": "config/dependency_manifest.json",
   "schema_file": "config/dependency_manifest.schema.json",
   "instructions": [
-    "Read the current dependency_manifest.json.",
+    "Read config/dependency_manifest.json and config/dependency_manifest.schema.json.",
+    "Output must be valid JSON that fully satisfies the schema and nothing else.",
+    "Do not wrap the result in markdown, prose, code fences, or explanations.",
     "Update only download destinations when upstream URLs have changed or are no longer valid.",
     "Preserve existing ids, file_name values, package structure, and labels unless a label must change to reflect a new official source or a renamed artifact.",
     "Prefer official project download pages, release assets, or authoritative mirrors over third-party mirrors.",
     "Keep file_name stable whenever the same asset still exists under a new URL.",
     "If a model or package has moved to a new versioned asset, update the corresponding url to the newest stable official location.",
-    "If an entry is no longer available, keep the entry but set url to the best current official replacement and note the change in a short changelog entry if your output format supports it.",
-    "Return a complete JSON object only. Do not wrap the result in markdown or commentary."
+    "If an entry is no longer available, keep the entry but set url to the best current official replacement.",
+    "Return the complete manifest object only. Do not add comments, metadata, changelog fields, or extra keys."
   ],
   "output_requirements": {
     "format": "full_json_replacement",
@@ -23,6 +25,22 @@
     "keep_ids": true,
     "keep_file_names_when_possible": true,
     "minimize_unnecessary_changes": true
+  },
+  "response_schema": {
+    "type": "object",
+    "required": ["whisper_packages", "whisper_models", "ollama_models"],
+    "additionalProperties": false,
+    "properties": {
+      "whisper_packages": {
+        "type": "array"
+      },
+      "whisper_models": {
+        "type": "array"
+      },
+      "ollama_models": {
+        "type": "array"
+      }
+    }
   },
   "notes": [
     "This file is meant to be handed to an AI together with the current manifest.",
