@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import (
@@ -57,6 +58,10 @@ class SetupWorker(QObject):
                 self._manager.download_whisper_model(model, self.progress.emit)
                 self.finished.emit(True, "Whisper モデル取得完了")
                 return
+            if self._request.kind == "japanese_voice_setup":
+                self._setup_japanese_voice_profile()
+                self.finished.emit(True, "日本語音声向けセットアップ完了")
+                return
             if self._request.kind == "ollama_model":
                 self._manager.apply_ollama_model(self._settings, self._request.payload)
                 self._manager.pull_ollama_model(self._request.payload, self.progress.emit)
@@ -65,6 +70,32 @@ class SetupWorker(QObject):
             raise RuntimeError("未知のセットアップ要求です。")
         except Exception as exc:
             self.finished.emit(False, str(exc))
+
+    def _setup_japanese_voice_profile(self) -> None:
+        self._settings.transcription.language = "ja"
+        self._settings.translation.target_language = "en"
+
+        executable_path = self._settings.transcription.executable_path.strip()
+        if not executable_path or not Path(executable_path).exists():
+            package = self._manager.apply_whisper_package(self._settings, "windows-x64-cpu")
+            if package is None:
+                raise RuntimeError("日本語音声向けの whisper.cpp パッケージ定義が見つかりません。")
+            self.progress.emit("日本語音声向けの whisper.cpp 実行ファイルを取得します。")
+            exe_path = self._manager.download_whisper_package(package, self.progress.emit)
+            self._settings.transcription.executable_path = str(exe_path)
+
+        desired_model_path = self._manager.root_dir / "models" / "ggml-small.bin"
+        if not desired_model_path.exists():
+            model = self._manager.apply_whisper_model(self._settings, "small")
+            if model is None:
+                raise RuntimeError("日本語音声向けの Whisper モデル定義が見つかりません。")
+            self.progress.emit("日本語音声向けの Whisper モデルを取得します。")
+            downloaded_model = self._manager.download_whisper_model(model, self.progress.emit)
+            self._settings.transcription.model = model["id"]
+            self._settings.transcription.model_path = str(downloaded_model)
+        else:
+            self._settings.transcription.model = "small"
+            self._settings.transcription.model_path = str(desired_model_path)
 
 
 class SetupDialog(QDialog):
@@ -142,9 +173,12 @@ class SetupDialog(QDialog):
         self.whisper_combo = QComboBox()
         for item in self._manager.get_whisper_model_options():
             self.whisper_combo.addItem(item.get("label", item["id"]), item["id"])
+        self.whisper_auto_button = QPushButton("日本語音声向けにまとめて取得")
         self.whisper_button = QPushButton("Whisper モデル取得")
+        self.whisper_auto_button.clicked.connect(self._setup_japanese_voice_profile)
         self.whisper_button.clicked.connect(self._download_whisper_model)
         layout.addRow("取得候補", self.whisper_combo)
+        layout.addRow(self.whisper_auto_button)
         layout.addRow(self.whisper_button)
         group.setLayout(layout)
         return group
@@ -225,6 +259,9 @@ class SetupDialog(QDialog):
         model_id = str(self.whisper_combo.currentData())
         self._start_task(TaskRequest(kind="whisper_model", payload=model_id))
 
+    def _setup_japanese_voice_profile(self) -> None:
+        self._start_task(TaskRequest(kind="japanese_voice_setup", payload=""))
+
     def _pull_ollama_model(self) -> None:
         model_id = str(self.ollama_combo.currentData())
         self._start_task(TaskRequest(kind="ollama_model", payload=model_id))
@@ -295,6 +332,7 @@ class SetupDialog(QDialog):
     def _set_busy(self, busy: bool) -> None:
         self.whisper_existing_button.setEnabled(not busy and self.whisper_existing_combo.count() > 0)
         self.whisper_package_button.setEnabled(not busy)
+        self.whisper_auto_button.setEnabled(not busy)
         self.whisper_button.setEnabled(not busy)
         self.ollama_button.setEnabled(not busy)
         self.ollama_check_button.setEnabled(not busy)
