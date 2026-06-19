@@ -80,5 +80,12 @@
   "notes": [
     "This file is meant to be handed to an AI together with the current manifest.",
     "After generating a replacement manifest, validate it before swapping it into config/dependency_manifest.json."
+  ],
+  "pre_swap_checklist": [
+    "Validate the generated JSON against config/dependency_manifest.schema.json.",
+    "Confirm the top-level keys are exactly whisper_packages, whisper_models, and ollama_models.",
+    "Confirm the new URLs point to official or authoritative download locations.",
+    "Confirm file_name values still match the actual downloaded artifact names.",
+    "Replace config/dependency_manifest.json only after the JSON validates successfully."
   ]
 }

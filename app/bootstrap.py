@@ -89,6 +89,15 @@ def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> boo
     return True
 
 
+def _open_file_in_default_app(path: Path) -> bool:
+    try:
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+    except Exception:
+        return False
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
 def run() -> int:
     root_dir, resource_dir = _resolve_runtime_root()
     configure_logging(root_dir / "logs" / "app.log")
@@ -113,13 +122,21 @@ def run() -> int:
             setup_manager = SetupManager(root_dir, resource_dir)
         except Exception as exc:
             logger.exception("Dependency manifest could not be loaded.")
-            QMessageBox.critical(
-                None,
-                "依存定義の読み込みに失敗しました",
-                "dependency_manifest.json またはその schema に問題があります。\n"
-                "手順: config/dependency_manifest_ai_prompt.json を AI に渡して新しい dependency_manifest.json を生成し、差し替えて再起動してください。\n\n"
-                f"詳細: {exc}",
+            prompt_path = root_dir / "config" / "dependency_manifest_ai_prompt.json"
+            dialog = QMessageBox()
+            dialog.setIcon(QMessageBox.Icon.Critical)
+            dialog.setWindowTitle("依存定義の読み込みに失敗しました")
+            dialog.setText("dependency_manifest.json またはその schema に問題があります。")
+            dialog.setInformativeText(
+                "手順: config/dependency_manifest_ai_prompt.json を AI に渡して新しい dependency_manifest.json を生成し、"
+                "差し替えて再起動してください。"
             )
+            open_prompt_button = dialog.addButton("AI指示ファイルを開く", QMessageBox.ButtonRole.ActionRole)
+            dialog.addButton(QMessageBox.StandardButton.Close)
+            dialog.setDetailedText(f"詳細: {exc}")
+            dialog.exec()
+            if dialog.clickedButton() == open_prompt_button:
+                _open_file_in_default_app(prompt_path)
             return 1
 
         missing_dependencies = setup_manager.get_missing_dependencies(settings)
