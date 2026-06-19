@@ -117,7 +117,7 @@ def run() -> int:
                 None,
                 "依存定義の読み込みに失敗しました",
                 "dependency_manifest.json またはその schema に問題があります。\n"
-                "config/dependency_manifest.json を差し替えるか、スキーマを確認してください。\n\n"
+                "手順: config/dependency_manifest_ai_prompt.json を AI に渡して新しい dependency_manifest.json を生成し、差し替えて再起動してください。\n\n"
                 f"詳細: {exc}",
             )
             return 1
