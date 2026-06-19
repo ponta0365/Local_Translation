@@ -156,6 +156,7 @@ class SettingsWindow(QWidget):
         self.transcription_language.setPlaceholderText("ja / en / auto")
         self.transcription_executable_path = QLineEdit()
         self.transcription_model_path = QLineEdit()
+        self.transcription_model_path.setPlaceholderText("未取得ならセットアップで ggml-small.bin を入手")
         self.transcription_beam_size = QSpinBox()
         self.transcription_beam_size.setRange(1, 10)
         self.transcription_aggressive_filter = QCheckBox("ノイズ短文フィルタを強める")
@@ -754,9 +755,26 @@ class SettingsWindow(QWidget):
 
     def _apply_recommended_model_by_name(self, model_name: str) -> None:
         self.transcription_model.setText(model_name)
-        preferred_path = self._root_dir / "models" / f"ggml-{model_name}.bin"
-        self.transcription_model_path.setText(str(preferred_path) if preferred_path.exists() else "")
-        self._select_model_preset(str(preferred_path) if preferred_path.exists() else "")
+        preferred_path = self._find_recommended_model_path(model_name)
+        if preferred_path is None:
+            self.transcription_model_path.setText("")
+            self._select_model_preset("")
+            return
+        self.transcription_model_path.setText(str(preferred_path))
+        self._select_model_preset(str(preferred_path))
+
+    def _find_recommended_model_path(self, model_name: str) -> Path | None:
+        filename = f"ggml-{model_name}.bin"
+        candidate_dirs = [
+            self._root_dir / "models",
+            self._root_dir / "whisper.cpp" / "models",
+            Path("D:/AI/whisper.cpp/models"),
+        ]
+        for base_dir in candidate_dirs:
+            candidate = base_dir / filename
+            if candidate.exists():
+                return candidate
+        return None
 
     def _select_model_preset(self, model_path: str) -> None:
         normalized = str(Path(model_path)) if model_path else ""
