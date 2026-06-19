@@ -4,11 +4,19 @@ from pathlib import Path
 import subprocess
 from dataclasses import replace
 
-from PySide6.QtCore import QObject, QThread, QTimer
-from PySide6.QtGui import QGuiApplication, QClipboard
+from PySide6.QtCore import QObject, QThread, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QClipboard
 
 from app.state import AppSettings, SubtitleEntry
-from audio.capture import AudioCaptureWorker, AudioChunk, play_test_tone, probe_audio_input_level
+from audio.capture import (
+    AudioCaptureWorker,
+    AudioChunk,
+    AudioTestPlaybackResult,
+    AudioTestRecordingResult,
+    AudioTestWorker,
+    play_test_tone,
+    probe_audio_input_level,
+)
 from logs.history_writer import SubtitleHistoryWriter
 from logs.logger import get_logger
 from overlay.overlay_window import OverlayWindow
@@ -43,6 +51,8 @@ class AppController(QObject):
         self._history_writer = SubtitleHistoryWriter(root_dir / "logs")
         self._audio_thread: QThread | None = None
         self._audio_worker: AudioCaptureWorker | None = None
+        self._audio_test_thread: QThread | None = None
+        self._audio_test_worker: AudioTestWorker | None = None
         self._transcription_thread: QThread | None = None
         self._transcription_worker: TranscriptionWorker | None = None
         self._translation_thread: QThread | None = None
@@ -52,6 +62,8 @@ class AppController(QObject):
         self._translation_recovery_pending = False
         self._chunk_count = 0
         self._history_entries: list[SubtitleEntry] = []
+        self._audio_test_dir = self._root_dir / "logs" / "audio_tests"
+        self._audio_test_path = self._audio_test_dir / "audio_test_recording.wav"
 
         self.overlay_window = OverlayWindow()
         self.settings_window = SettingsWindow(root_dir)
@@ -60,7 +72,8 @@ class AppController(QObject):
 
         self.settings_window.settings_changed.connect(self.apply_settings)
         self.settings_window.test_requested.connect(self.show_test_subtitle)
-        self.settings_window.test_audio_output_requested.connect(self.test_audio_output)
+        self.settings_window.test_audio_record_requested.connect(self.test_audio_record)
+        self.settings_window.test_audio_playback_requested.connect(self.test_audio_playback)
         self.settings_window.test_audio_input_requested.connect(self.test_audio_input)
         self.settings_window.save_requested.connect(self.save_settings)
         self.settings_window.start_requested.connect(self.start_processing)
@@ -73,6 +86,8 @@ class AppController(QObject):
         self.settings_window.open_diagnostics_dialog_requested.connect(self.open_diagnostics_dialog)
 
     def start(self) -> None:
+        self._cleanup_audio_test_files()
+        self.settings_window.set_audio_test_file("")
         self.overlay_window.apply_settings(self._settings.overlay)
         self.settings_window.set_settings(self._settings)
         self.settings_window.set_translation_runtime_host(
@@ -133,6 +148,24 @@ class AppController(QObject):
         except Exception as exc:
             self.settings_window.set_runtime_status(f"テスト再生に失敗しました: {exc}")
             self._logger.exception("Audio test playback failed.")
+
+    def test_audio_record(self) -> None:
+        if self._is_running:
+            self.settings_window.set_runtime_status("音声取得中は録音テストできません。停止してから実行してください。")
+            return
+        if self._audio_test_worker is not None or self._audio_test_thread is not None:
+            self.settings_window.set_runtime_status("音声テストがすでに実行中です。")
+            return
+        self._start_audio_test_worker("record")
+
+    def test_audio_playback(self) -> None:
+        if self._is_running:
+            self.settings_window.set_runtime_status("音声取得中は再生テストできません。停止してから実行してください。")
+            return
+        if self._audio_test_worker is not None or self._audio_test_thread is not None:
+            self.settings_window.set_runtime_status("音声テストがすでに実行中です。")
+            return
+        self._start_audio_test_worker("playback")
 
     def test_audio_input(self) -> None:
         if self._is_running:
@@ -288,9 +321,13 @@ class AppController(QObject):
 
     def shutdown(self) -> None:
         self.stop_processing()
+        self._cleanup_audio_test_files()
         if self._audio_thread is not None:
             self._audio_thread.quit()
             self._audio_thread.wait(2000)
+        if self._audio_test_thread is not None:
+            self._audio_test_thread.quit()
+            self._audio_test_thread.wait(5000)
         if self._transcription_thread is not None:
             self._transcription_thread.quit()
             self._transcription_thread.wait(3000)
@@ -357,6 +394,29 @@ class AppController(QObject):
         self._translation_thread.finished.connect(self._cleanup_translation_thread)
         self._translation_thread.finished.connect(self._translation_thread.deleteLater)
         self._translation_thread.start()
+
+    def _start_audio_test_worker(self, kind: str) -> None:
+        self._audio_test_thread = QThread(self)
+        self._audio_test_worker = AudioTestWorker(
+            kind=kind,
+            capture_mode=self._settings.audio.capture_source_mode,
+            capture_device_id=self._settings.audio.capture_device_id,
+            output_device_id=self._settings.audio.output_device_id,
+            sample_rate=self._settings.audio.sample_rate,
+            channels=self._settings.audio.channels,
+            duration_seconds=5.0 if kind == "record" else 0.0,
+            wav_path=self._audio_test_path,
+        )
+        self._audio_test_worker.moveToThread(self._audio_test_thread)
+
+        self._audio_test_thread.started.connect(self._audio_test_worker.run)
+        self._audio_test_worker.status_changed.connect(self.settings_window.set_runtime_status)
+        self._audio_test_worker.finished.connect(self._handle_audio_test_finished)
+        self._audio_test_worker.finished.connect(self._audio_test_thread.quit)
+        self._audio_test_worker.finished.connect(self._audio_test_worker.deleteLater)
+        self._audio_test_thread.finished.connect(self._cleanup_audio_test_thread)
+        self._audio_test_thread.finished.connect(self._audio_test_thread.deleteLater)
+        self._audio_test_thread.start()
 
     def _handle_audio_chunk(self, chunk: AudioChunk) -> None:
         self._chunk_count += 1
@@ -502,10 +562,63 @@ class AppController(QObject):
     def _handle_translation_finished(self) -> None:
         self._logger.info("Translation finished.")
 
+    def _handle_audio_test_finished(self, success: bool, message: str, payload: object) -> None:
+        if not success:
+            self.settings_window.set_runtime_status(f"音声テストに失敗しました: {message}")
+            self._logger.error("Audio test failed: %s", message)
+            return
+
+        if message == "recorded" and isinstance(payload, AudioTestRecordingResult):
+            self.settings_window.set_audio_test_file(str(payload.wav_path))
+            self.settings_window.set_runtime_status(
+                f"録音しました: {payload.source_name} / {payload.wav_path.name} / RMS {payload.rms_level:.5f}"
+            )
+            self._logger.info(
+                "Audio test recording completed: source=%s path=%s rms=%.5f peak=%.5f",
+                payload.source_name,
+                payload.wav_path,
+                payload.rms_level,
+                payload.peak_level,
+            )
+            self._open_audio_test_file(payload.wav_path)
+            return
+
+        if message == "played" and isinstance(payload, AudioTestPlaybackResult):
+            self.settings_window.set_runtime_status(f"再生しました: {payload.device_name}")
+            self._logger.info(
+                "Audio test playback completed: device=%s path=%s",
+                payload.device_name,
+                payload.wav_path,
+            )
+            return
+
+        self.settings_window.set_runtime_status("音声テストが完了しました。")
+
+    def _open_audio_test_file(self, wav_path: Path) -> None:
+        try:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(wav_path)))
+        except Exception as exc:
+            self._logger.warning("Failed to open audio test file: %s", exc)
+
     def _cleanup_audio_thread(self) -> None:
         self._audio_thread = None
         self._audio_worker = None
         self._sync_running_state()
+
+    def _cleanup_audio_test_thread(self) -> None:
+        self._audio_test_thread = None
+        self._audio_test_worker = None
+        self.settings_window.set_audio_test_file(str(self._audio_test_path) if self._audio_test_path.exists() else "")
+
+    def _cleanup_audio_test_files(self) -> None:
+        if not self._audio_test_dir.exists():
+            return
+        try:
+            for path in self._audio_test_dir.glob("*.wav"):
+                path.unlink(missing_ok=True)
+            self.settings_window.set_audio_test_file("")
+        except Exception:
+            self._logger.exception("Audio test file cleanup failed.")
 
     def _cleanup_transcription_thread(self) -> None:
         self._transcription_thread = None

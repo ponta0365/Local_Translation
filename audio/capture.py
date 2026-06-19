@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Event
+import wave
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal, Slot
@@ -38,6 +40,26 @@ class AudioChunk:
 class AudioDeviceOption:
     device_id: str
     name: str
+
+
+@dataclass
+class AudioTestRecordingResult:
+    source_name: str
+    wav_path: Path
+    sample_rate: int
+    channels: int
+    duration_seconds: float
+    rms_level: float
+    peak_level: float
+
+
+@dataclass
+class AudioTestPlaybackResult:
+    device_name: str
+    wav_path: Path
+    sample_rate: int
+    channels: int
+    duration_seconds: float
 
 
 class AudioCaptureWorker(QObject):
@@ -128,6 +150,60 @@ class AudioCaptureWorker(QObject):
         self._stop_event.set()
 
 
+class AudioTestWorker(QObject):
+    finished = Signal(bool, str, object)
+    status_changed = Signal(str)
+
+    def __init__(
+        self,
+        *,
+        kind: str,
+        capture_mode: str,
+        capture_device_id: str,
+        output_device_id: str,
+        sample_rate: int,
+        channels: int,
+        duration_seconds: float,
+        wav_path: Path,
+    ) -> None:
+        super().__init__()
+        self._kind = kind
+        self._capture_mode = capture_mode
+        self._capture_device_id = capture_device_id
+        self._output_device_id = output_device_id
+        self._sample_rate = sample_rate
+        self._channels = channels
+        self._duration_seconds = duration_seconds
+        self._wav_path = wav_path
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            if self._kind == "record":
+                result = record_test_audio_file(
+                    self._capture_mode,
+                    self._capture_device_id,
+                    self._wav_path,
+                    sample_rate=self._sample_rate,
+                    channels=self._channels,
+                    duration_seconds=self._duration_seconds,
+                    status_callback=self.status_changed.emit,
+                )
+                self.finished.emit(True, "recorded", result)
+                return
+            if self._kind == "playback":
+                result = play_audio_file(
+                    self._wav_path,
+                    self._output_device_id,
+                    status_callback=self.status_changed.emit,
+                )
+                self.finished.emit(True, "played", result)
+                return
+            raise RuntimeError("未知の音声テスト要求です。")
+        except Exception as exc:
+            self.finished.emit(False, str(exc), None)
+
+
 def probe_audio_input_level(
     capture_mode: str,
     device_id: str,
@@ -169,6 +245,84 @@ def play_test_tone(selected_device_id: str, sample_rate: int = 44100, duration_s
     tone = _build_test_tone(sample_rate=sample_rate, duration_seconds=duration_seconds)
     speaker.play(tone, samplerate=sample_rate, channels=1)
     return str(getattr(speaker, "name", ""))
+
+
+def record_test_audio_file(
+    capture_mode: str,
+    device_id: str,
+    wav_path: Path,
+    *,
+    sample_rate: int = 16000,
+    channels: int = 1,
+    duration_seconds: float = 5.0,
+    status_callback=None,
+) -> AudioTestRecordingResult:
+    if sc is None:
+        raise RuntimeError("soundcard がインストールされていないため録音テストを開始できません。")
+
+    source_name, recorder = _open_capture_recorder(
+        capture_mode=(capture_mode or "loopback").strip().lower(),
+        device_id=device_id,
+        channels=channels,
+    )
+    if recorder is None:
+        raise RuntimeError("音声取得元を開けませんでした。")
+
+    duration_seconds = max(1.0, min(10.0, float(duration_seconds)))
+    sample_rate = max(8000, int(sample_rate))
+    frames = max(1, int(sample_rate * duration_seconds))
+    if status_callback is not None:
+        status_callback(f"録音中... {source_name} / {duration_seconds:.1f}秒")
+    with recorder(samplerate=sample_rate, channels=channels) as stream:
+        data = stream.record(numframes=frames)
+    mono = _to_mono(data)
+    if mono.size == 0:
+        raise RuntimeError("録音データが取得できませんでした。")
+    rms_level = float(np.sqrt(np.mean(np.square(mono))))
+    peak_level = float(np.max(np.abs(mono)))
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    _write_wav_file(wav_path, mono, sample_rate)
+    return AudioTestRecordingResult(
+        source_name=source_name,
+        wav_path=wav_path,
+        sample_rate=sample_rate,
+        channels=1,
+        duration_seconds=mono.size / sample_rate,
+        rms_level=rms_level,
+        peak_level=peak_level,
+    )
+
+
+def play_audio_file(
+    wav_path: Path,
+    selected_device_id: str,
+    *,
+    status_callback=None,
+) -> AudioTestPlaybackResult:
+    if sc is None:
+        raise RuntimeError("soundcard がインストールされていないため再生テストを開始できません。")
+    if not wav_path.exists():
+        raise FileNotFoundError(f"録音WAVが見つかりません: {wav_path}")
+
+    speaker = _resolve_speaker(selected_device_id)
+    if speaker is None:
+        raise RuntimeError("再生デバイスが見つかりません。")
+
+    samples, sample_rate, channels = _read_wav_file(wav_path)
+    if samples.size == 0:
+        raise RuntimeError("録音WAVが空です。")
+    if status_callback is not None:
+        status_callback(f"再生中... {getattr(speaker, 'name', '再生デバイス')}")
+    play_channels = 1 if samples.ndim == 1 else samples.shape[1]
+    speaker.play(samples, samplerate=sample_rate, channels=play_channels)
+    duration_seconds = float(samples.shape[0] / sample_rate) if sample_rate else 0.0
+    return AudioTestPlaybackResult(
+        device_name=str(getattr(speaker, "name", "再生デバイス")),
+        wav_path=wav_path,
+        sample_rate=sample_rate,
+        channels=channels,
+        duration_seconds=duration_seconds,
+    )
 
 
 def list_output_devices() -> list[AudioDeviceOption]:
@@ -324,3 +478,27 @@ def _build_test_tone(sample_rate: int, duration_seconds: float) -> np.ndarray:
         tone[: envelope.size] *= envelope
         tone[-envelope.size :] *= envelope[::-1]
     return tone.astype(np.float32, copy=False)
+
+
+def _write_wav_file(path: Path, samples: np.ndarray, sample_rate: int) -> None:
+    pcm = np.clip(samples, -1.0, 1.0)
+    pcm = (pcm * 32767.0).astype(np.int16)
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(sample_rate)
+        wav_file.writeframes(pcm.tobytes())
+
+
+def _read_wav_file(path: Path) -> tuple[np.ndarray, int, int]:
+    with wave.open(str(path), "rb") as wav_file:
+        channels = wav_file.getnchannels()
+        sample_rate = wav_file.getframerate()
+        frames = wav_file.getnframes()
+        raw = wav_file.readframes(frames)
+    if not raw:
+        return np.empty(0, dtype=np.float32), sample_rate, channels
+    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32767.0
+    if channels > 1:
+        samples = samples.reshape(-1, channels)
+    return samples.astype(np.float32, copy=False), sample_rate, channels

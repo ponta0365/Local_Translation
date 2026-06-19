@@ -51,7 +51,8 @@ class SettingsWindow(QWidget):
     start_requested = Signal()
     stop_requested = Signal()
     retry_translation_requested = Signal()
-    test_audio_output_requested = Signal()
+    test_audio_record_requested = Signal()
+    test_audio_playback_requested = Signal()
     test_audio_input_requested = Signal()
     open_setup_requested = Signal()
     open_japanese_setup_requested = Signal()
@@ -132,6 +133,8 @@ class SettingsWindow(QWidget):
         self.audio_capture_device = QComboBox()
         self.audio_capture_device_refresh_button = QPushButton("一覧更新")
         self.audio_capture_source_label = QLabel("取得元: 未設定")
+        self.audio_test_file_label = QLabel("録音WAV: 未作成")
+        self.audio_test_file_label.setWordWrap(True)
         self.audio_input_level = QProgressBar()
         self.audio_input_level.setRange(0, 100)
         self.audio_input_level.setTextVisible(False)
@@ -140,6 +143,7 @@ class SettingsWindow(QWidget):
 
         self.audio_output_device = QComboBox()
         self.audio_output_device_refresh_button = QPushButton("一覧更新")
+        self.audio_record_test_button = QPushButton("テスト録音")
         self.audio_output_test_button = QPushButton("テスト再生")
         self.audio_input_test_button = QPushButton("入力テスト")
         self.sample_rate = QSpinBox()
@@ -169,6 +173,7 @@ class SettingsWindow(QWidget):
         output_row.setContentsMargins(0, 0, 0, 0)
         output_row.addWidget(self.audio_output_device)
         output_row.addWidget(self.audio_output_device_refresh_button)
+        output_row.addWidget(self.audio_record_test_button)
         output_row.addWidget(self.audio_output_test_button)
         output_row.addWidget(self.audio_input_test_button)
 
@@ -177,13 +182,15 @@ class SettingsWindow(QWidget):
         form.addRow("チャンク秒数", self.chunk_seconds)
         form.addRow("音声取得元", capture_row_widget)
         form.addRow("現在の取得元", self.audio_capture_source_label)
+        form.addRow("録音WAV", self.audio_test_file_label)
         form.addRow("テスト再生先", output_row_widget)
         group.setLayout(form)
 
         self.audio_capture_mode.currentIndexChanged.connect(self._refresh_audio_capture_devices)
         self.audio_capture_device_refresh_button.clicked.connect(self._refresh_audio_capture_devices)
         self.audio_output_device_refresh_button.clicked.connect(self._refresh_audio_output_devices)
-        self.audio_output_test_button.clicked.connect(self.test_audio_output_requested.emit)
+        self.audio_record_test_button.clicked.connect(self.test_audio_record_requested.emit)
+        self.audio_output_test_button.clicked.connect(self.test_audio_playback_requested.emit)
         self.audio_input_test_button.clicked.connect(self.test_audio_input_requested.emit)
         self.audio_capture_device.currentIndexChanged.connect(self._emit_settings)
         self.audio_output_device.currentIndexChanged.connect(self._emit_settings)
@@ -534,6 +541,10 @@ class SettingsWindow(QWidget):
         source = source_name.strip() if source_name else ""
         self.audio_capture_source_label.setText(f"取得元: {source or '未設定'}")
 
+    def set_audio_test_file(self, wav_path: str) -> None:
+        path = wav_path.strip() if wav_path else ""
+        self.audio_test_file_label.setText(f"録音WAV: {path or '未作成'}")
+
     def _sync_audio_capture_source_label(self) -> None:
         label = self.audio_capture_mode.currentText().strip()
         device_label = self.audio_capture_device.currentText().strip()
@@ -548,6 +559,7 @@ class SettingsWindow(QWidget):
         self.start_button.setEnabled(not is_running)
         self.stop_button.setEnabled(is_running)
         self.retry_translation_button.setEnabled(is_running)
+        self.audio_record_test_button.setEnabled(True)
         self.audio_output_test_button.setEnabled(True)
         self.open_setup_button.setEnabled(True)
         self.open_japanese_setup_button.setEnabled(True)
