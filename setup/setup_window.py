@@ -86,9 +86,10 @@ class SetupWorker(QObject):
             exe_path = self._manager.download_whisper_package(package, self.progress.emit)
             self._settings.transcription.executable_path = str(exe_path)
 
-        desired_model_path = self._manager.root_dir / "models" / "ggml-small.bin"
+        desired_model_id = "medium"
+        desired_model_path = self._manager.root_dir / "models" / "ggml-medium.bin"
         if not desired_model_path.exists():
-            model = self._manager.apply_whisper_model(self._settings, "small")
+            model = self._manager.apply_whisper_model(self._settings, desired_model_id)
             if model is None:
                 raise RuntimeError("日本語音声向けの Whisper モデル定義が見つかりません。")
             self.progress.emit("日本語音声向けの Whisper モデルを取得します。")
@@ -96,7 +97,7 @@ class SetupWorker(QObject):
             self._settings.transcription.model = model["id"]
             self._settings.transcription.model_path = str(downloaded_model)
         else:
-            self._settings.transcription.model = "small"
+            self._settings.transcription.model = desired_model_id
             self._settings.transcription.model_path = str(desired_model_path)
 
 

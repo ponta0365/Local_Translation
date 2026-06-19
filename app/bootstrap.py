@@ -49,6 +49,9 @@ def _looks_like_english_only_whisper_model(model_name: str) -> bool:
 
 def _find_multilingual_whisper_model_path(root_dir: Path) -> Path | None:
     candidates = [
+        root_dir / "models" / "ggml-medium.bin",
+        root_dir / "whisper.cpp" / "models" / "ggml-medium.bin",
+        Path("D:/AI/whisper.cpp/models/ggml-medium.bin"),
         root_dir / "models" / "ggml-small.bin",
         root_dir / "whisper.cpp" / "models" / "ggml-small.bin",
         Path("D:/AI/whisper.cpp/models/ggml-small.bin"),
@@ -78,13 +81,13 @@ def _auto_apply_japanese_source_profile(settings, root_dir: Path, logger) -> boo
 
     if multilingual_model_path is None:
         logger.warning(
-            "Japanese source profile was not applied automatically because ggml-small.bin was not found."
+            "Japanese source profile was not applied automatically because a multilingual whisper model was not found."
         )
         return False
 
     transcription.language = "ja"
     translation.target_language = "en"
-    transcription.model = "small"
+    transcription.model = multilingual_model_path.stem.removeprefix("ggml-")
     transcription.model_path = str(multilingual_model_path)
     return True
 

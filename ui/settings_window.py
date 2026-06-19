@@ -742,7 +742,7 @@ class SettingsWindow(QWidget):
             self._emit_settings()
             return
         if preset == "ja_en":
-            self._apply_language_profile("ja", "en", "small", translation_enabled=True)
+            self._apply_language_profile("ja", "en", self._recommended_japanese_model_name(), translation_enabled=True)
             return
         if preset == "ja_ja":
             self._apply_japanese_to_japanese_profile()
@@ -761,7 +761,7 @@ class SettingsWindow(QWidget):
         self.translation_enabled.setChecked(False)
         self.show_english.setChecked(True)
         self.show_japanese.setChecked(False)
-        self._apply_recommended_model_by_name("small")
+        self._apply_recommended_model_by_name(self._recommended_japanese_model_name())
         self.language_profile_preset.setCurrentIndex(self._preset_index_for_key("ja_ja"))
         self._building = False
         self._emit_settings()
@@ -790,6 +790,13 @@ class SettingsWindow(QWidget):
         )
         self._building = False
         self._emit_settings()
+
+    def _recommended_japanese_model_name(self) -> str:
+        if self._find_recommended_model_path("medium") is not None:
+            return "medium"
+        if self._find_recommended_model_path("small") is not None:
+            return "small"
+        return "medium"
 
     @staticmethod
     def _format_translation_runtime_host(host: str | None) -> str:
