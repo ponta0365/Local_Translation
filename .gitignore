@@ -8,7 +8,11 @@ build/
 dist/
 
 # Runtime data
-logs/
+logs/*
+!logs/*.py
+!logs/__init__.py
+!logs/logger.py
+!logs/history_writer.py
 *.log
 
 # Local installers and archives
