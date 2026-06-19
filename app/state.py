@@ -7,6 +7,7 @@ DEFAULT_AUDIO_CHUNK_SECONDS = 2.0
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_TRANSCRIPTION_MODEL = "small.en-q5_1"
 DEFAULT_TRANSLATION_MODEL = "translategemma:4b"
+DEFAULT_TRANSLATION_TARGET_LANGUAGE = "ja"
 
 
 @dataclass
@@ -57,6 +58,7 @@ class TranslationSettings:
     temperature: float = 0.2
     enabled: bool = True
     host: str = DEFAULT_OLLAMA_HOST
+    target_language: str = DEFAULT_TRANSLATION_TARGET_LANGUAGE
 
 
 @dataclass
@@ -80,7 +82,9 @@ class AppSettings:
 
 @dataclass
 class SubtitleEntry:
-    english_text: str = ""
-    japanese_text: str = ""
+    source_text: str = ""
+    translated_text: str = ""
+    source_language: str = ""
+    target_language: str = ""
     start_time: float | None = None
     end_time: float | None = None

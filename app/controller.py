@@ -104,8 +104,10 @@ class AppController(QObject):
         self._logger.info("Showing dummy subtitle.")
         self.update_subtitle(
             SubtitleEntry(
-                english_text="We can keep iterating phase by phase without blocking the UI.",
-                japanese_text="UI を止めずに、段階ごとに実装を進められます。",
+                source_text="UI を止めずに、段階ごとに実装を進められます。",
+                translated_text="We can keep iterating phase by phase without blocking the UI.",
+                source_language="ja",
+                target_language="en",
             )
         )
 
@@ -301,59 +303,73 @@ class AppController(QObject):
             result.text,
         )
         overlay_entry = SubtitleEntry(
-            english_text=result.text,
-            japanese_text="",
+            source_text=result.text,
+            translated_text="",
+            source_language=self._settings.transcription.language,
+            target_language=self._settings.translation.target_language,
             start_time=result.start_time,
             end_time=result.end_time,
         )
         history_entry = SubtitleEntry(
-            english_text=result.text,
-            japanese_text="",
+            source_text=result.text,
+            translated_text="",
+            source_language=self._settings.transcription.language,
+            target_language=self._settings.translation.target_language,
             start_time=result.start_time,
             end_time=result.end_time,
         )
         self.update_subtitle(overlay_entry)
         self._upsert_history_entry(history_entry)
         if self._translation_worker is not None and self._settings.translation.enabled and self._accept_translation_results:
-            self._translation_worker.enqueue_text(result.text, result.start_time, result.end_time)
+            self._translation_worker.enqueue_text(
+                result.text,
+                self._settings.transcription.language,
+                self._settings.translation.target_language,
+                result.start_time,
+                result.end_time,
+            )
         else:
             self._history_writer.append_entry(history_entry)
         self.settings_window.set_runtime_status(f"文字起こし結果: {result.text[:80]}")
 
     def _handle_translation_result(self, result: TranslationResult) -> None:
         if not self._accept_translation_results:
-            self._logger.info("Late translation ignored after stop: %s", result.english_text)
+            self._logger.info("Late translation ignored after stop: %s", result.source_text)
             return
-        self._logger.info("Translation result: %s => %s", result.english_text, result.japanese_text)
+        self._logger.info("Translation result: %s => %s", result.source_text, result.translated_text)
         self._translation_recovery_pending = False
         current = self.overlay_window.current_entry
         translated_entry = SubtitleEntry(
-            english_text=result.english_text,
-            japanese_text=result.japanese_text,
+            source_text=result.source_text,
+            translated_text=result.translated_text,
+            source_language=result.source_language,
+            target_language=result.target_language,
             start_time=result.start_time,
             end_time=result.end_time,
         )
         self._upsert_history_entry(translated_entry)
         self._history_writer.append_entry(translated_entry)
         if (
-            current.english_text == result.english_text
+            current.source_text == result.source_text
             and current.start_time == result.start_time
             and current.end_time == result.end_time
         ):
             self.update_subtitle(
                 SubtitleEntry(
-                    english_text=current.english_text,
-                    japanese_text=result.japanese_text,
+                    source_text=current.source_text,
+                    translated_text=result.translated_text,
+                    source_language=result.source_language,
+                    target_language=result.target_language,
                     start_time=result.start_time,
                     end_time=result.end_time,
                 )
             )
-        self.settings_window.set_runtime_status(f"翻訳結果: {result.japanese_text[:80]}")
+        self.settings_window.set_runtime_status(f"翻訳結果: {result.translated_text[:80]}")
 
     def _upsert_history_entry(self, entry: SubtitleEntry) -> None:
         for index in range(len(self._history_entries) - 1, -1, -1):
             existing = self._history_entries[index]
-            if existing.english_text != entry.english_text:
+            if existing.source_text != entry.source_text:
                 continue
             if entry.start_time is not None and existing.start_time != entry.start_time:
                 continue

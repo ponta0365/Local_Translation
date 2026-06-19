@@ -16,16 +16,34 @@
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin"
     },
     {
+      "id": "small",
+      "label": "small (Multilingual)",
+      "file_name": "ggml-small.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+    },
+    {
       "id": "medium.en-q5_0",
       "label": "medium.en-q5_0",
       "file_name": "ggml-medium.en-q5_0.bin",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en-q5_0.bin"
     },
     {
+      "id": "medium",
+      "label": "medium (Multilingual)",
+      "file_name": "ggml-medium.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin"
+    },
+    {
       "id": "base.en",
       "label": "base.en",
       "file_name": "ggml-base.en.bin",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin"
+    },
+    {
+      "id": "base",
+      "label": "base (Multilingual)",
+      "file_name": "ggml-base.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"
     }
   ],
   "ollama_models": [

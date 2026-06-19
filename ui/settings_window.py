@@ -32,6 +32,7 @@ from app.state import (
     AudioSettings,
     DEFAULT_OLLAMA_HOST,
     DEFAULT_TRANSCRIPTION_MODEL,
+    DEFAULT_TRANSLATION_TARGET_LANGUAGE,
     LoggingSettings,
     OverlaySettings,
     SubtitleEntry,
@@ -150,6 +151,7 @@ class SettingsWindow(QWidget):
             self.transcription_model_preset.addItem(label, path)
         self.transcription_model = QLineEdit()
         self.transcription_language = QLineEdit()
+        self.transcription_language.setPlaceholderText("ja / en / auto")
         self.transcription_executable_path = QLineEdit()
         self.transcription_model_path = QLineEdit()
         self.transcription_beam_size = QSpinBox()
@@ -192,6 +194,8 @@ class SettingsWindow(QWidget):
             self.translation_model_preset.addItem(model_name, model_name)
         self.translation_model = QLineEdit()
         self.translation_host = QLineEdit()
+        self.translation_target_language = QLineEdit()
+        self.translation_target_language.setPlaceholderText("ja / en")
         self.translation_temperature = QDoubleSpinBox()
         self.translation_temperature.setRange(0.0, 1.5)
         self.translation_temperature.setSingleStep(0.1)
@@ -201,6 +205,7 @@ class SettingsWindow(QWidget):
         form.addRow("翻訳モデル候補", self.translation_model_preset)
         form.addRow("翻訳モデル", self.translation_model)
         form.addRow("Ollama Host", self.translation_host)
+        form.addRow("翻訳先言語", self.translation_target_language)
         form.addRow("Temperature", self.translation_temperature)
         group.setLayout(form)
 
@@ -210,6 +215,7 @@ class SettingsWindow(QWidget):
             self.translation_enabled,
             self.translation_model,
             self.translation_host,
+            self.translation_target_language,
             self.translation_temperature,
         ):
             self._connect_change(control)
@@ -220,8 +226,8 @@ class SettingsWindow(QWidget):
         form = QFormLayout()
 
         self.show_overlay = QCheckBox("表示する")
-        self.show_english = QCheckBox("英語を表示")
-        self.show_japanese = QCheckBox("日本語を表示")
+        self.show_english = QCheckBox("1行目を表示")
+        self.show_japanese = QCheckBox("2行目を表示")
         self.click_through = QCheckBox("クリック透過")
         self.always_on_top = QCheckBox("常に最前面")
 
@@ -260,18 +266,18 @@ class SettingsWindow(QWidget):
         form.addRow(self.show_japanese)
         form.addRow(self.click_through)
         form.addRow(self.always_on_top)
-        form.addRow("英語フォントサイズ", self.font_size_english)
-        form.addRow("日本語フォントサイズ", self.font_size_japanese)
+        form.addRow("1行目フォントサイズ", self.font_size_english)
+        form.addRow("2行目フォントサイズ", self.font_size_japanese)
         form.addRow("横幅", self.overlay_width)
         form.addRow("最大行数", self.max_lines)
         form.addRow("行間", self.line_spacing)
         form.addRow("背景透明度", self.background_opacity)
         form.addRow("位置 X", self.position_x)
         form.addRow("位置 Y", self.position_y)
-        form.addRow("英語フォント", self.font_family_english)
-        form.addRow("日本語フォント", self.font_family_japanese)
-        form.addRow("英語文字色", self.text_color_english)
-        form.addRow("日本語文字色", self.text_color_japanese)
+        form.addRow("1行目フォント", self.font_family_english)
+        form.addRow("2行目フォント", self.font_family_japanese)
+        form.addRow("1行目文字色", self.text_color_english)
+        form.addRow("2行目文字色", self.text_color_japanese)
         form.addRow("背景色", self.background_color)
         group.setLayout(form)
 
@@ -390,6 +396,7 @@ class SettingsWindow(QWidget):
         self.translation_enabled.setChecked(translation.enabled)
         self.translation_model.setText(translation.model)
         self.translation_host.setText(translation.host)
+        self.translation_target_language.setText(translation.target_language)
         self.translation_temperature.setValue(translation.temperature)
         self._select_translation_model_preset(translation.model)
         self.logging_enabled.setChecked(logging_settings.enabled)
@@ -481,6 +488,7 @@ class SettingsWindow(QWidget):
             "recent": recent_lines,
             "runtime_status": self.runtime_status.text(),
             "translation_host": self.translation_runtime_host.text(),
+            "translation_target_language": self.translation_target_language.text().strip(),
             "environment": self._build_environment_info(),
             "dependencies": dependency_state,
         }
@@ -503,6 +511,9 @@ class SettingsWindow(QWidget):
         translation_host = snapshot.get("translation_host")
         if translation_host:
             lines.append(str(translation_host))
+        translation_target_language = snapshot.get("translation_target_language")
+        if translation_target_language:
+            lines.append(f"翻訳先言語: {translation_target_language}")
         environment = snapshot.get("environment") or {}
         if environment:
             lines.append("起動環境:")
@@ -584,6 +595,14 @@ class SettingsWindow(QWidget):
         )
         items.append(
             {
+                "key": "translation_target_language",
+                "title": "翻訳先言語",
+                "status": "OK" if settings.translation.target_language else "NG",
+                "detail": settings.translation.target_language or "未設定",
+            }
+        )
+        items.append(
+            {
                 "key": "translation_model",
                 "title": "翻訳モデル",
                 "status": "OK" if settings.translation.model else "NG",
@@ -636,6 +655,7 @@ class SettingsWindow(QWidget):
             temperature=self.translation_temperature.value(),
             enabled=self.translation_enabled.isChecked(),
             host=self.translation_host.text().strip() or DEFAULT_OLLAMA_HOST,
+            target_language=self.translation_target_language.text().strip() or DEFAULT_TRANSLATION_TARGET_LANGUAGE,
         )
 
     def _collect_logging_settings(self) -> LoggingSettings:
@@ -786,9 +806,9 @@ class SettingsWindow(QWidget):
         if entry.end_time is not None:
             minutes, seconds = divmod(int(entry.end_time), 60)
             end = f"{minutes:02}:{seconds:02}"
-        english = entry.english_text or ""
-        japanese = entry.japanese_text or ""
-        return f"[{start} - {end}] {english}\n{japanese}\n"
+        source = entry.source_text or ""
+        translated = entry.translated_text or ""
+        return f"[{start} - {end}] {source}\n{translated}\n"
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:

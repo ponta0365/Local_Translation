@@ -39,7 +39,7 @@
     "model": "translategemma:4b",
     "temperature": 0.2,
     "enabled": true,
-    "host": "http://127.0.0.1:56086"
+    "host": "http://127.0.0.1:61617"
   },
   "logging": {
     "enabled": true,

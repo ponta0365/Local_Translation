@@ -14,7 +14,9 @@ from translation.ollama_client import OllamaClient, TranslationResult
 
 @dataclass
 class TranslationTask:
-    english_text: str
+    source_text: str
+    source_language: str
+    target_language: str
     start_time: float | None
     end_time: float | None
 
@@ -33,7 +35,7 @@ class TranslationWorker(QObject):
         self._queue: Queue[TranslationTask] = Queue(maxsize=1)
         self._running = False
         self._stop_event = Event()
-        self._last_input = ""
+        self._last_signature: tuple[str, str, str] | None = None
         self._last_output = ""
 
     @Slot()
@@ -53,31 +55,36 @@ class TranslationWorker(QObject):
                     break
                 if not self._settings.enabled:
                     continue
-                if task.english_text == self._last_input and self._last_output:
+                signature = (task.source_text, task.source_language, task.target_language)
+                if signature == self._last_signature and self._last_output:
                     cached = TranslationResult(
-                        english_text=task.english_text,
-                        japanese_text=self._last_output,
+                        source_text=task.source_text,
+                        translated_text=self._last_output,
+                        source_language=task.source_language,
+                        target_language=task.target_language,
                         start_time=task.start_time,
                         end_time=task.end_time,
                     )
                     self.result_ready.emit(cached)
                     continue
                 try:
-                    self._logger.info("Sending translation request to %s for: %s", self._settings.host, task.english_text[:80])
-                    result = self._client.translate(task.english_text)
+                    self._logger.info("Sending translation request to %s for: %s", self._settings.host, task.source_text[:80])
+                    result = self._client.translate(task.source_text, task.source_language, task.target_language)
                     if self._stop_event.is_set():
                         break
-                    self._last_input = task.english_text
-                    self._last_output = result.japanese_text
+                    self._last_signature = signature
+                    self._last_output = result.translated_text
                     self.result_ready.emit(
                         TranslationResult(
-                            english_text=result.english_text,
-                            japanese_text=result.japanese_text,
+                            source_text=result.source_text,
+                            translated_text=result.translated_text,
+                            source_language=result.source_language,
+                            target_language=result.target_language,
                             start_time=task.start_time,
                             end_time=task.end_time,
                         )
                     )
-                    self.status_changed.emit(f"翻訳結果: {result.japanese_text[:80]}")
+                    self.status_changed.emit(f"翻訳結果: {result.translated_text[:80]}")
                 except requests.exceptions.RequestException as exc:
                     if self._stop_event.is_set():
                         break
@@ -101,22 +108,37 @@ class TranslationWorker(QObject):
             self._logger.info("Translation worker stopped.")
             self.finished.emit()
 
-    def enqueue_text(self, english_text: str, start_time: float | None, end_time: float | None) -> None:
+    def enqueue_text(
+        self,
+        source_text: str,
+        source_language: str,
+        target_language: str,
+        start_time: float | None,
+        end_time: float | None,
+    ) -> None:
         if not self._running or self._stop_event.is_set() or not self._settings.enabled:
             return
-        english_text = english_text.strip()
-        if not english_text:
+        source_text = source_text.strip()
+        if not source_text:
             return
         self._drain_queue()
         try:
             self._logger.info(
                 "Queued translation text for %s: %s",
                 self._settings.host,
-                english_text[:80],
+                source_text[:80],
             )
-            self._queue.put_nowait(TranslationTask(english_text=english_text, start_time=start_time, end_time=end_time))
+            self._queue.put_nowait(
+                TranslationTask(
+                    source_text=source_text,
+                    source_language=source_language,
+                    target_language=target_language,
+                    start_time=start_time,
+                    end_time=end_time,
+                )
+            )
         except Exception:
-            self._logger.warning("Translation latest queue update failed: %s", english_text[:60])
+            self._logger.warning("Translation latest queue update failed: %s", source_text[:60])
 
     @Slot()
     def stop(self) -> None:

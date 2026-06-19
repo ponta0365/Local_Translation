@@ -1,6 +1,6 @@
 # Local Translation Overlay
 
-Windows 11 向けのローカル字幕オーバーレイアプリです。現在は、WASAPI loopback 音声取得、`whisper.cpp` 英語文字起こし、Ollama 日本語翻訳、字幕履歴表示、JSONL / SRT 保存に加えて、初回セットアップ画面から重い依存を外部取得できます。
+Windows 11 向けのローカル字幕オーバーレイアプリです。現在は、WASAPI loopback 音声取得、`whisper.cpp` による多言語文字起こし、Ollama による任意言語翻訳、字幕履歴表示、JSONL / SRT 保存に加えて、初回セットアップ画面から重い依存を外部取得できます。
 
 開発・実行の前提は、同梱の PC コンテキスト `pc_context_for_vibe_coding_20260618.json` を参照してください。現在の既定は Python 3.12 系、AMD GPU、D: / H: への大容量データ配置です。
 
@@ -41,12 +41,12 @@ py -3.12 -m pip install -e .
 ## Current Capabilities
 
 - 透明オーバーレイウィンドウ
-- 英語 / 日本語の 2 段字幕表示
+- 2 段字幕表示
 - 設定画面
 - JSON 設定保存 / 復元
 - WASAPI loopback によるシステム音声取得
-- whisper.cpp による英語文字起こし
-- Ollama による日本語翻訳
+- whisper.cpp による多言語文字起こし
+- Ollama による任意言語翻訳
 - 重い依存を初回セットアップで取得
 - 字幕履歴表示
 - JSON Lines / SRT 保存
@@ -96,9 +96,13 @@ py -3.12 -m pip install -e .
 
 ## Recommended Runtime Settings
 
-- Whisper モデル: `small.en-q5_1`
+- Whisper モデル: `small.en-q5_1` は英語向け、`small` は日本語向けの多言語モデル
+- 文字起こし言語: `ja` にすると日本語字幕向け
 - 翻訳モデル: `translategemma:4b`
+- 翻訳先言語: `ja` で日本語、`en` で英訳
 - チャンク秒数: `2.0`
+
+日本語の音声を「日本語字幕 + 英訳字幕」で出したい場合は、文字起こし言語を `ja`、Whisper モデルを `small` か `medium`、翻訳先言語を `en` に設定してください。
 
 ## Future Work
 

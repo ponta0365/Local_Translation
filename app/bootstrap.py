@@ -101,8 +101,10 @@ def run() -> int:
         controller.start()
         controller.update_subtitle(
             SubtitleEntry(
-                english_text="Phase 5 ready. Start capture to test transcription and translation.",
-                japanese_text="Phase 5 準備完了。開始して文字起こしと翻訳を確認してください。",
+                source_text="Phase 5 準備完了。開始して文字起こしと翻訳を確認してください。",
+                translated_text="Phase 5 is ready. Start capture to verify transcription and translation.",
+                source_language="ja",
+                target_language="en",
             )
         )
 

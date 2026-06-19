@@ -11,18 +11,18 @@ class SubtitleWidget(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.english_label = QLabel()
-        self.japanese_label = QLabel()
+        self.source_label = QLabel()
+        self.translated_label = QLabel()
 
-        for label in (self.english_label, self.japanese_label):
+        for label in (self.source_label, self.translated_label):
             label.setWordWrap(True)
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
 
         layout = QVBoxLayout()
         layout.setContentsMargins(20, 16, 20, 16)
-        layout.addWidget(self.english_label)
-        layout.addWidget(self.japanese_label)
+        layout.addWidget(self.source_label)
+        layout.addWidget(self.translated_label)
         self.setLayout(layout)
 
     def apply_settings(self, settings: OverlaySettings) -> None:
@@ -40,19 +40,19 @@ class SubtitleWidget(QWidget):
             }}
             """
         )
-        self.english_label.setStyleSheet(
+        self.source_label.setStyleSheet(
             f"color: {settings.text_color_english}; font-size: {settings.font_size_english}px; font-family: '{settings.font_family_english}';"
         )
-        self.japanese_label.setStyleSheet(
+        self.translated_label.setStyleSheet(
             f"color: {settings.text_color_japanese}; font-size: {settings.font_size_japanese}px; font-family: '{settings.font_family_japanese}';"
         )
         self._apply_line_limits(settings)
 
     def update_content(self, entry: SubtitleEntry, settings: OverlaySettings) -> None:
-        self.english_label.setVisible(settings.show_english)
-        self.japanese_label.setVisible(settings.show_japanese)
-        self.english_label.setText(entry.english_text)
-        self.japanese_label.setText(entry.japanese_text)
+        self.source_label.setVisible(settings.show_english)
+        self.translated_label.setVisible(settings.show_japanese)
+        self.source_label.setText(entry.source_text)
+        self.translated_label.setText(entry.translated_text)
 
     def _apply_line_limits(self, settings: OverlaySettings) -> None:
         english_font = QFont(settings.font_family_english, settings.font_size_english)
