@@ -1,0 +1,2 @@
+whisper.cpp/**/*.exe filter=lfs diff=lfs merge=lfs -text
+whisper.cpp/**/*.dll filter=lfs diff=lfs merge=lfs -text
