@@ -34,7 +34,7 @@ function Invoke-Python312 {
         }
     }
 
-    throw "Python 3.12 が見つかりません。py -3.12 か $fallbackPython を確認してください。"
+    throw "Python 3.12 not found. Check py -3.12 or $fallbackPython."
 }
 
 function Get-FileFingerprint {
@@ -50,7 +50,34 @@ function Get-FileFingerprint {
     return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash
 }
 
-if (-not (Test-Path $venvPython)) {
+function Get-VenvPythonVersion {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$VenvDir
+    )
+
+    $cfgPath = Join-Path $VenvDir 'pyvenv.cfg'
+    if (-not (Test-Path $cfgPath)) {
+        return $null
+    }
+
+    try {
+        $cfg = Get-Content -Raw -Path $cfgPath
+    } catch {
+        return $null
+    }
+
+    if ($cfg -match '(?m)^version\s*=\s*(.+)$') {
+        return $Matches[1].Trim()
+    }
+    return $null
+}
+
+$venvVersion = Get-VenvPythonVersion -VenvDir $venvDir
+if (-not (Test-Path $venvPython) -or $venvVersion -notlike '3.12*') {
+    if (Test-Path $venvDir) {
+        Remove-Item -Recurse -Force -LiteralPath $venvDir
+    }
     New-Item -ItemType Directory -Force -Path $venvDir | Out-Null
     Invoke-Python312 -Arguments @('-m', 'venv', $venvDir)
 }

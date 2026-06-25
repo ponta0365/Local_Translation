@@ -33,7 +33,7 @@ function Invoke-Python312 {
         }
     }
 
-    throw "Python 3.12 が見つかりません。py -3.12 か $fallbackPython を確認してください。"
+    throw "Python 3.12 not found. Check py -3.12 or $fallbackPython."
 }
 
 function Get-FileFingerprint {

@@ -67,6 +67,7 @@ py -3.12 -m pip install -e .
 注意:
 
 - 既存の GPU 対応 `whisper-cli.exe` が見つかれば、それを優先して使えます
+- リポジトリ同梱の `whisper.cpp/20260620/` は配布時にそのまま含められます
 - 自動取得した `whisper.cpp` 実行ファイルはアプリ配下の `whisper.cpp/<package-id>/` に展開されます
 - Ollama 本体が未導入なら、先にインストールしてください
 - Whisper モデルはアプリ配下の `models/` に保存されます
@@ -98,6 +99,7 @@ py -3.12 -m pip install -e .
 - `config/default_settings.json`
 - `config/user_settings.json`
 - `config/dependency_manifest.json`
+- `whisper.cpp/20260620/` は更新版の同梱実行ファイル群です
 
 ## Saved Files
 

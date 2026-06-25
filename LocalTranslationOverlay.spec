@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-from PyInstaller.building.datastruct import Tree
-
 project_root = Path.cwd()
 config_dir = project_root / 'config'
 whisper_dir = project_root / 'whisper.cpp'
@@ -18,7 +16,9 @@ datas = [
         (str(config_dir / 'dependency_manifest.json'), 'config'),
     ]
 if whisper_dir.exists():
-    datas += Tree(str(whisper_dir), prefix='whisper.cpp')
+    for path in whisper_dir.rglob('*'):
+        if path.is_file():
+            datas.append((str(path), str(path.parent.relative_to(project_root))))
 
 a = Analysis(
     ['main.py'],
